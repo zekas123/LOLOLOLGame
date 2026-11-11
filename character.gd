@@ -12,7 +12,11 @@ const ZOOM_MAX := 12.0
 const CHOP_INTERVAL := 0.45
 const RAY_LENGTH := 1500.0
 const ATTACK_SPEED := 2.0
-const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.5, "Running": 1.65}
+const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1, "Running": 1}
+
+const TURN_SPEED := 3.5 # Радиан в секунду 
+
+
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
