@@ -50,8 +50,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
 	else:
-		velocity.x = move_toward(velocity.x, 0.0, speed * delta)
-		velocity.z = move_toward(velocity.z, 0.0, speed * delta)
+		# Останавливаемся сразу, чтобы анимация не «догоняла» движение
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 	move_and_slide()
 	_update_animation(running)
@@ -97,7 +98,8 @@ func _update_animation(running: bool) -> void:
 	if Vector2(velocity.x, velocity.z).length() > 10.0:
 		target = "Running" if running else "Walking"
 	if anim.current_animation != target:
-		anim.play(target, 0.15, ANIM_PLAYBACK[target])
+		# Жёсткое переключение без смешивания: остановился — сразу Idle
+		anim.play(target, 0.0, ANIM_PLAYBACK[target])
 
 func _play_attack() -> void:
 	is_attacking = true
