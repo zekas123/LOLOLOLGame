@@ -30,8 +30,18 @@ shadow_enabled = true
 [node name="Field" parent="." unique_id=1872218767 instance=ExtResource("Field_scene")]
 transform = Transform3D(1.0000651, 0, 0, 0, 1.0000651, 0, 0, 0, 1.0000651, -2.599945, -1.7891235, 5.8407593)
 
+[node name="mdvl_farm_apple_tree_012" parent="Field" unique_id=785583368 instance=ExtResource("3_r0du0")]
+transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 593.6458, 46.300003, 454.13898)
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Field/mdvl_farm_apple_tree_012" unique_id=1747444956]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+script = ExtResource("4_cm0pq")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Field/mdvl_farm_apple_tree_012/StaticBody3D" unique_id=1581840716]
+shape = SubResource("CylinderShape3D_hoj5p")
+
 [node name="Character" parent="." unique_id=1145323050 instance=ExtResource("Character_scene")]
-transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 60, 0)
+transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 120, 0)
 
 [node name="mdvl_farm_apple_tree_012" parent="." unique_id=1227196186 instance=ExtResource("3_r0du0")]
 transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 389.17303, 46.3, -1381.2598)
@@ -41,4 +51,14 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
 script = ExtResource("4_cm0pq")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="mdvl_farm_apple_tree_012/StaticBody3D" unique_id=924657222]
+shape = SubResource("CylinderShape3D_hoj5p")
+
+[node name="mdvl_farm_apple_tree_013" parent="." unique_id=1269879488 instance=ExtResource("3_r0du0")]
+transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 1211.074, 46.3, -620.51544)
+
+[node name="StaticBody3D" type="StaticBody3D" parent="mdvl_farm_apple_tree_013" unique_id=1225327197]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+script = ExtResource("4_cm0pq")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="mdvl_farm_apple_tree_013/StaticBody3D" unique_id=1876507426]
 shape = SubResource("CylinderShape3D_hoj5p")
