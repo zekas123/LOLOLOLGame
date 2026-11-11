@@ -1,0 +1,5 @@
+[gd_scene format=3 uid="uid://4m3ypwd558dj"]
+
+[ext_resource type="PackedScene" uid="uid://cg6teagpmmvvl" path="res://texture/tree/tree1/source/mdvl_farm_apple_tree_01.glb" id="1_kxvoo"]
+
+[node name="mdvl_farm_apple_tree_012" unique_id=1889872431 instance=ExtResource("1_kxvoo")]

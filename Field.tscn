@@ -1,0 +1,22 @@
+[gd_scene format=3 uid="uid://c2ewjv4wqsddh"]
+
+[sub_resource type="StandardMaterial3D" id="GrassMat"]
+albedo_color = Color(0.247059, 0.560784, 0.180392, 1)
+
+[sub_resource type="PlaneMesh" id="FieldMesh"]
+size = Vector2(4000, 4000)
+material = SubResource("GrassMat")
+
+[sub_resource type="BoxShape3D" id="GroundShape"]
+size = Vector3(4000, 1, 4000)
+
+[node name="Field" type="Node3D" unique_id=222333444]
+
+[node name="Ground" type="MeshInstance3D" parent="." unique_id=222333445]
+mesh = SubResource("FieldMesh")
+
+[node name="GroundBody" type="StaticBody3D" parent="." unique_id=222333446]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GroundBody" unique_id=222333447]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("GroundShape")
