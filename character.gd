@@ -26,6 +26,7 @@ const TURN_SPEED := 3.5 # Радиан в секунду
 
 var chop_cooldown := 0.0
 var is_attacking := false
+var target_yaw := PI
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -36,6 +37,7 @@ func _ready() -> void:
 			a.loop_mode = Animation.LOOP_LINEAR
 	anim.play("Idle")
 	anim.animation_finished.connect(_on_animation_finished)
+	target_yaw = model.rotation.y
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
@@ -53,10 +55,15 @@ func _physics_process(delta: float) -> void:
 	if direction:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
+		# Поворачиваем только модель по направлению движения — камера остаётся на месте
+		var local_dir := Vector3(input_dir.x, 0.0, input_dir.y).normalized()
+		target_yaw = atan2(local_dir.x, local_dir.z)
 	else:
 		# Останавливаемся сразу, чтобы анимация не «догоняла» движение
 		velocity.x = 0.0
 		velocity.z = 0.0
+
+	model.rotation.y = rotate_toward(model.rotation.y, target_yaw, TURN_SPEED * delta)
 
 	move_and_slide()
 	_update_animation(running)
