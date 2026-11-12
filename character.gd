@@ -16,6 +16,7 @@ const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1, "Running": 1}
 
 const TURN_SPEED := 4.375 # Боковые повороты, радиан в секунду (+25%)
 const TURN_SPEED_BACK := 5.6 # Разворот на 180°, радиан в секунду (+60%)
+const ALIGN_EPSILON := 0.15 # Пока не развернулись (≈8.6°) — стоим на месте
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
@@ -54,19 +55,22 @@ func _physics_process(delta: float) -> void:
 	var direction := (camera_pivot.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
 	if direction:
-		velocity.x = direction.x * speed
-		velocity.z = direction.z * speed
-		# Поворачиваем только модель по направлению движения — камера остаётся на месте
+		# Сначала разворачиваемся в нужную сторону, идём только после этого
 		target_yaw = atan2(direction.x, direction.z)
-	else:
-		# Останавливаемся сразу, чтобы анимация не «догоняла» движение
-		velocity.x = 0.0
-		velocity.z = 0.0
 
 	# Спиной (180°) разворачиваемся быстрее, чем вбок (90°)
 	var yaw_delta := absf(wrapf(target_yaw - model.rotation.y, -PI, PI))
 	var turn_speed := TURN_SPEED_BACK if yaw_delta > PI * 0.66 else TURN_SPEED
 	model.rotation.y = rotate_toward(model.rotation.y, target_yaw, turn_speed * delta)
+
+	var aligned := absf(wrapf(target_yaw - model.rotation.y, -PI, PI)) <= ALIGN_EPSILON
+	if direction and aligned:
+		velocity.x = direction.x * speed
+		velocity.z = direction.z * speed
+	else:
+		# Пока поворот не закончен — стоим, чтобы не «леветировать» боком
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 	move_and_slide()
 	_update_animation(running)
