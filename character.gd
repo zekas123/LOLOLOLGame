@@ -14,14 +14,14 @@ const RAY_LENGTH := 1500.0
 const ATTACK_SPEED := 2.0
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1, "Running": 1}
 
-const TURN_SPEED := 3.5 # Радиан в секунду 
-
-
+const TURN_SPEED := 4.375 # Боковые повороты, радиан в секунду (+25%)
+const TURN_SPEED_BACK := 5.6 # Разворот на 180°, радиан в секунду (+60%)
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
-@onready var interaction_ray: RayCast3D = $Camera3D/RayCast3D
-@onready var camera: Camera3D = $Camera3D
+@onready var camera_pivot: Node3D = $CameraPivot
+@onready var interaction_ray: RayCast3D = $CameraPivot/Camera3D/RayCast3D
+@onready var camera: Camera3D = $CameraPivot/Camera3D
 @onready var crosshair_dot: ColorRect = $CrosshairLayer/Dot
 
 var chop_cooldown := 0.0
@@ -50,20 +50,23 @@ func _physics_process(delta: float) -> void:
 	var speed := RUN_SPEED if running else WALK_SPEED
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+	# Направление движения — относительно камеры (пивота), а не тела персонажа
+	var direction := (camera_pivot.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
 	if direction:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
 		# Поворачиваем только модель по направлению движения — камера остаётся на месте
-		var local_dir := Vector3(input_dir.x, 0.0, input_dir.y).normalized()
-		target_yaw = atan2(local_dir.x, local_dir.z)
+		target_yaw = atan2(direction.x, direction.z)
 	else:
 		# Останавливаемся сразу, чтобы анимация не «догоняла» движение
 		velocity.x = 0.0
 		velocity.z = 0.0
 
-	model.rotation.y = rotate_toward(model.rotation.y, target_yaw, TURN_SPEED * delta)
+	# Спиной (180°) разворачиваемся быстрее, чем вбок (90°)
+	var yaw_delta := absf(wrapf(target_yaw - model.rotation.y, -PI, PI))
+	var turn_speed := TURN_SPEED_BACK if yaw_delta > PI * 0.66 else TURN_SPEED
+	model.rotation.y = rotate_toward(model.rotation.y, target_yaw, turn_speed * delta)
 
 	move_and_slide()
 	_update_animation(running)
@@ -86,7 +89,8 @@ func _physics_process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
+		# Вращаем камеру вокруг персонажа, а не самого персонажа
+		camera_pivot.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
 		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * MOUSE_SENSITIVITY, PITCH_MIN, PITCH_MAX)
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
