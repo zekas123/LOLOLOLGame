@@ -4,6 +4,7 @@
 [ext_resource type="Script" uid="uid://mcsgfkemx6c1" path="res://static_body_3d.gd" id="4_cm0pq"]
 [ext_resource type="PackedScene" uid="uid://diixilgas6ec3" path="res://Character.tscn" id="Character_scene"]
 [ext_resource type="PackedScene" uid="uid://c2ewjv4wqsddh" path="res://Field.tscn" id="Field_scene"]
+[ext_resource type="PackedScene" path="res://VoxelTerrain.tscn" id="VoxelTerrain_scene"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 
@@ -40,8 +41,10 @@ script = ExtResource("4_cm0pq")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Field/mdvl_farm_apple_tree_012/StaticBody3D" unique_id=1581840716]
 shape = SubResource("CylinderShape3D_hoj5p")
 
+[node name="VoxelTerrain" parent="." unique_id=338384024 instance=ExtResource("VoxelTerrain_scene")]
+
 [node name="Character" parent="." unique_id=1145323050 instance=ExtResource("Character_scene")]
-transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 120, 0)
+transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 400, 0)
 
 [node name="mdvl_farm_apple_tree_012" parent="." unique_id=1227196186 instance=ExtResource("3_r0du0")]
 transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 389.17303, 46.3, -1381.2598)
