@@ -204,16 +204,18 @@ func _refresh_grid_slot(index: int) -> void:
 	var item_id: StringName = item.get("id", &"")
 	var count := int(item.get("count", 0))
 	var icon := ItemDB.icon(item_id)
+	var slot := _slots[index] as HotbarSlot
 	if icon == null or count <= 0:
-		clear_slot(index)
+		slot.clear_item()
 	else:
-		set_slot(index, icon, count)
+		slot.set_item(icon, count)
 
 ## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
 func _clear_grid_slot(index: int) -> void:
 	if index < 0 or index >= _slots.size():
 		return
-	clear_slot(index)
+	var slot := _slots[index] as HotbarSlot
+	slot.clear_item()
 	if index < _grid_items.size():
 		_grid_items[index] = {"id": &"", "count": 0}
 
@@ -633,29 +635,11 @@ func _make_margin(value: int) -> MarginContainer:
 	return margin
 
 
-func _make_slot(size: float) -> Panel:
-	var slot := Panel.new()
-	slot.custom_minimum_size = Vector2(size, size)
-	slot.add_theme_stylebox_override("panel", _box(SLOT_BG, SLOT_BORDER, 4, 1))
+func _make_slot(size: float) -> HotbarSlot:
+	var slot := HotbarSlot.new()
+	slot.name = "GridSlot"
+	slot.configure(0, size)
 	slot.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var count := Label.new()
-	count.name = "Count"
-	count.text = ""
-	count.visible = false
-	count.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	count.offset_left = -42.0
-	count.offset_top = -24.0
-	count.offset_right = -6.0
-	count.offset_bottom = -4.0
-	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	count.add_theme_font_size_override("font_size", 12)
-	count.add_theme_color_override("font_color", Color(0.85, 0.87, 0.95))
-	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	slot.add_child(count)
-
-	slot.mouse_entered.connect(_on_slot_hover.bind(slot, true))
-	slot.mouse_exited.connect(_on_slot_hover.bind(slot, false))
 	return slot
 
 
@@ -667,7 +651,7 @@ func _on_slot_hover(slot: Panel, hovered: bool) -> void:
 	slot.queue_redraw()
 
 ## Начало / конец перетаскивания предмета из слота сетки.
-func _on_slot_gui_input(slot: Panel, index: int, event: InputEvent) -> void:
+func _on_slot_gui_input(slot: HotbarSlot, index: int, event: InputEvent) -> void:
 	if not _is_open:
 		return
 	if not (event is InputEventMouseButton):
@@ -686,14 +670,14 @@ func _on_slot_gui_input(slot: Panel, index: int, event: InputEvent) -> void:
 		_drag_icon.texture = ItemDB.icon(item.get("id", &""))
 		_drag_icon.custom_minimum_size = Vector2(52.0, 52.0)
 		_drag_icon.visible = true
-		get_viewport().set_input_as_handled()
 		return
 
 	# Отпустили ЛКМ — завершаем перетаскивание.
 	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
 		var target_index := -1
 		for i in _slots.size():
-			if _slots[i].has_point(mb.position - _slots[i].get_global_position()):
+			var s: HotbarSlot = _slots[i] as HotbarSlot
+			if s.has_point(mb.position - s.get_global_position()):
 				target_index = i
 				break
 
@@ -713,8 +697,6 @@ func _on_slot_gui_input(slot: Panel, index: int, event: InputEvent) -> void:
 		_drag_item = {}
 		_drag_icon.visible = false
 		_drag_icon.texture = null
-		get_viewport().set_input_as_handled()
-		return
 
 
 func _box(bg: Color, border: Color, radius: int, border_width: int) -> StyleBoxFlat:
