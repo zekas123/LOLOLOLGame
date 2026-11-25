@@ -257,3 +257,12 @@ func _layout() -> void:
 func _apply_selection_visuals() -> void:
 	for i in _slots.size():
 		_slots[i].set_active(i == _selected)
+
+## Находит индекс слота хотбара (HUD) под заданной экранной позицией курсора.
+func find_slot_under_cursor(screen_pos: Vector2) -> int:
+	for i in _slots.size():
+		var slot: HotbarSlot = _slots[i] as HotbarSlot
+		var rect := Rect2(slot.get_screen_position(), slot.size)
+		if rect.has_point(screen_pos):
+			return i
+	return -1

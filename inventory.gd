@@ -257,6 +257,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 	# Начало перетаскивания при нажатии ЛКМ на слоте (проверяем все слоты
+	# Начало перетаскивания при нажатии ЛКМ на слоте (проверяем все слоты
 	# через get_global_rect, чтобы не зависеть от того, какой слот получил событие).
 	if _is_open and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -293,6 +294,23 @@ func _input(event: InputEvent) -> void:
 					_drag_icon.visible = true
 					get_viewport().set_input_as_handled()
 					return
+			# Проверяем слоты HUD-хотбара (справа на экране)
+			var hud_hotbar_index: int = _hotbar.find_slot_under_cursor(mb.position)
+			if hud_hotbar_index >= 0:
+				var item: Dictionary = _hotbar.get_item(hud_hotbar_index)
+				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
+					_drag_source = "hotbar"
+					_drag_index = hud_hotbar_index
+					_drag_item = item.duplicate()
+					var hud_slot: HotbarSlot = _hotbar._slots[hud_hotbar_index] as HotbarSlot
+					_drag_offset = mb.position - hud_slot.get_screen_position()
+					_hotbar.clear_item(hud_hotbar_index)
+					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
+					_drag_icon.position = hud_slot.get_screen_position()
+					_drag_icon.visible = true
+					get_viewport().set_input_as_handled()
+					return
 
 	# Завершение перетаскивания при отпускании ЛКМ (обрабатываем здесь,
 	# т.к. нужно проверить все возможные целевые слоты через get_global_rect).
@@ -301,11 +319,15 @@ func _input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
 			var grid_target := _find_slot_under_cursor(mb.position)
 			var hotbar_target := _find_hotbar_slot_under_cursor(mb.position)
+			var hud_hotbar_target: int = _hotbar.find_slot_under_cursor(mb.position)
 
 			if _drag_source == "inventory":
 				if hotbar_target >= 0:
 					# Переносим предмет из сетки в слот хотбара.
 					_hotbar.set_item(hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+				elif hud_hotbar_target >= 0:
+					# Переносим предмет из сетки в слот HUD-хотбара.
+					_hotbar.set_item(hud_hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
 				elif grid_target >= 0 and grid_target != _drag_index:
 					# Меняем предметы местами в сетке.
 					var target_item := get_grid_item(grid_target)
@@ -329,6 +351,12 @@ func _input(event: InputEvent) -> void:
 					var target_item: Dictionary = _hotbar.get_item(hotbar_target)
 					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
 					_hotbar.set_item(hotbar_target, StringName(hotbar_item.get("id", &"")), int(hotbar_item.get("count", 0)))
+				elif hud_hotbar_target >= 0 and hud_hotbar_target != _drag_index:
+					# Меняем местами два слота HUD-хотбара.
+					var hotbar_item: Dictionary = _hotbar.get_item(_drag_index)
+					var target_item: Dictionary = _hotbar.get_item(hud_hotbar_target)
+					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
+					_hotbar.set_item(hud_hotbar_target, StringName(hotbar_item.get("id", &"")), int(hotbar_item.get("count", 0)))
 				else:
 					# Цель не найдена — возвращаем предмет на исходный слот хотбара.
 					_hotbar.set_item(_drag_index, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
