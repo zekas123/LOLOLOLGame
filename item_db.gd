@@ -36,19 +36,19 @@ const ITEMS := {
 	# --- Блоки (можно ставить) ---
 	&"earth": {
 		"name": "Земля",
-		"icon": preload("res://assets/textures/earth.png"),
+		"icon": preload("res://assets/items/earn.png"),
 		"kind": "block",
 		"block_type": 2, # DIRT
 	},
 	&"stone": {
 		"name": "Камень",
-		"icon": preload("res://assets/textures/stone.png"),
+		"icon": preload("res://assets/items/stone.png"),
 		"kind": "block",
 		"block_type": 3, # STONE
 	},
 	&"wood": {
 		"name": "Дерево",
-		"icon": preload("res://assets/textures/wood.png"),
+		"icon": preload("res://assets/items/wood.png"),
 		"kind": "block",
 		"block_type": 4, # WOOD
 	},
