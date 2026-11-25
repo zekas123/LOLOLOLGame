@@ -46,12 +46,26 @@ const RAY_LENGTH := 900.0       # Дальность луча взаимодей
 const ATTACK_SPEED := 2.0        # Множитель скорости проигрывания анимации удара
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
 
+# --- Воксели и предметы ---
+# Типы совпадают с voxel_terrain.gd: 0 — воздух, дальше блоки.
+const AIR := 0
+const GRASS := 1
+const DIRT := 2
+const STONE := 3
+
+# Иконки предметов. По ним определяем, что именно держит игрок.
+const EARTH_TEX := preload("res://assets/items/earn.png")
+const STONE_TEX := preload("res://assets/items/stone.png")
+const WOOD_TEX := preload("res://assets/items/wood.png")
+
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var interaction_ray: RayCast3D = $CameraPivot/Camera3D/RayCast3D
 @onready var camera: Camera3D = $CameraPivot/Camera3D
 @onready var crosshair_dot: ColorRect = $CrosshairLayer/Dot
+@onready var hotbar: CanvasLayer = $Hotbar
+@onready var inventory: CanvasLayer = $Inventory
 
 var chop_cooldown := 0.0
 var is_attacking := false
@@ -60,6 +74,8 @@ var target_zoom := CAM_DISTANCE_DEFAULT
 var pitch := PITCH_DEFAULT
 var current_distance := CAM_DISTANCE_DEFAULT
 var is_aiming := false
+# ПКМ держим, а не переключаем: прицел живёт, пока кнопка нажата.
+var _rmb_held := false
 
 # Переиспользуемые объекты запроса для коллизии камеры (не создаём каждый кадр).
 var _cam_probe_shape := SphereShape3D.new()
@@ -101,8 +117,12 @@ func _physics_process(delta: float) -> void:
 
 	var running := Input.is_key_pressed(KEY_SHIFT)
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	is_aiming = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
-		and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	# Прицел живёт, пока зажата ПКМ; открытый интерфейс его гасит.
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_rmb_held = false
+	is_aiming = _rmb_held \
+		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
+		and not _is_ui_open()
 
 	# Заморозка движения, прыжка и поворотов, пока идёт анимация удара
 	if is_attacking:
@@ -161,18 +181,20 @@ func _physics_process(delta: float) -> void:
 
 	# Прицел: красный, когда наведён на ломаемое дерево или воксельный террейн
 	var hovering_tree := false
+	var hovering_terrain := false
 	interaction_ray.force_raycast_update()
 	if interaction_ray.is_colliding():
 		var collider: Object = interaction_ray.get_collider()
-		hovering_tree = collider != null and (
-			collider.is_in_group("choppable_trees") or collider.is_in_group("voxel_terrain"))
-	crosshair_dot.color = Color(1.0, 0.35, 0.35) if hovering_tree else Color(1, 1, 1, 0.85)
+		if collider != null:
+			hovering_tree = collider.is_in_group("choppable_trees")
+			hovering_terrain = collider.is_in_group("voxel_terrain")
+	crosshair_dot.color = Color(1.0, 0.35, 0.35) if (hovering_tree or hovering_terrain) else Color(1, 1, 1, 0.85)
 
-	# Рубка дерева
+	# Удержание ЛКМ: автоматически рубим только деревья. Копка террейна и
+	# постановка блоков срабатывают по одному нажатию (см. _input).
 	chop_cooldown -= delta
-	var is_attacking_now := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-
-	if hovering_tree and is_attacking_now and chop_cooldown <= 0.0:
+	var lmb_held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if hovering_tree and lmb_held and not _is_ui_open() and chop_cooldown <= 0.0:
 		try_chop()
 		chop_cooldown = CHOP_INTERVAL
 
@@ -256,26 +278,43 @@ func _camera_clear_distance(arm: Basis, distance: float) -> float:
 	return distance
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := MOUSE_SENSITIVITY_AIM if is_aiming else MOUSE_SENSITIVITY
-		camera_pivot.rotation.y -= event.relative.x * sens
-		pitch = clampf(pitch - event.relative.y * sens, PITCH_MIN, PITCH_MAX)
-	elif event is InputEventMouseButton and event.pressed:
-		match event.button_index:
+	if event is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _is_ui_open():
+			var sens := MOUSE_SENSITIVITY_AIM if is_aiming else MOUSE_SENSITIVITY
+			camera_pivot.rotation.y -= event.relative.x * sens
+			pitch = clampf(pitch - event.relative.y * sens, PITCH_MIN, PITCH_MAX)
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		# Открытый инвентарь забирает мышь себе: игровой ввод молчит.
+		if _is_ui_open():
+			_rmb_held = false
+			return
+
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_rmb_held = mb.pressed
+			return
+
+		if not mb.pressed:
+			return
+
+		match mb.button_index:
 			MOUSE_BUTTON_LEFT:
 				if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				else:
-					try_chop(true)
-			MOUSE_BUTTON_MIDDLE:
-				# Постановка блока переехала на СКМ: ПКМ теперь прицел.
-				if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-					try_place()
+					_handle_lmb()
 			MOUSE_BUTTON_WHEEL_UP:
-				target_zoom = clampf(target_zoom - CAM_ZOOM_STEP, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
+				# Зум только с Ctrl или в прицеле; обычное колесо — хотбар.
+				if is_aiming or Input.is_key_pressed(KEY_CTRL):
+					target_zoom = clampf(target_zoom - CAM_ZOOM_STEP, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
 			MOUSE_BUTTON_WHEEL_DOWN:
-				target_zoom = clampf(target_zoom + CAM_ZOOM_STEP, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
-	elif event.is_action_pressed("ui_cancel"):
+				if is_aiming or Input.is_key_pressed(KEY_CTRL):
+					target_zoom = clampf(target_zoom + CAM_ZOOM_STEP, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
+		return
+
+	if event.is_action_pressed("ui_cancel") and not _is_ui_open():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _update_animation(running: bool) -> void:
@@ -297,7 +336,7 @@ func _on_animation_finished(anim_name: StringName) -> void:
 
 func try_chop(force: bool = false) -> void:
 	# Не даём прервать текущую анимацию удара новым кликом
-	if is_attacking:
+	if is_attacking or _is_ui_open():
 		return
 
 	interaction_ray.force_raycast_update()
@@ -320,26 +359,82 @@ func try_chop(force: bool = false) -> void:
 	if force:
 		chop_cooldown = CHOP_INTERVAL
 
-func try_place() -> void:
-	# СКМ: поставить блок к той грани, куда смотрит игрок.
-	if is_attacking:
-		return
+## Ставит блок заданного типа к грани, в которую смотрит игрок.
+## Возвращает true, если блок действительно появился (тогда предмет тратится).
+func try_place(block_type: int) -> bool:
+	if is_attacking or _is_ui_open():
+		return false
 
 	interaction_ray.force_raycast_update()
 	if not interaction_ray.is_colliding():
-		return
+		return false
 	var target = interaction_ray.get_collider()
 	if target == null or not target.is_in_group("voxel_terrain"):
-		return
+		return false
 
 	var hit_point: Vector3 = interaction_ray.get_collision_point()
 	var hit_normal: Vector3 = interaction_ray.get_collision_normal()
 	# Не разрешаем строить блок прямо внутри себя.
 	if (hit_point + hit_normal * 18.0).distance_to(global_position) < 170.0:
-		return
+		return false
 
 	_face_point(hit_point)
-	target.place_at(hit_point, hit_normal)
+	# Постановка блока не проигрывает анимацию удара — строим без замаха.
+	return target.place_at(hit_point, hit_normal, block_type)
+
+# ---------------------------------------------------------------------------
+# ЛКМ: универсальное действие — поставить блок или копать/рубить
+# ---------------------------------------------------------------------------
+
+## Если в активном слоте лежит блок — ставим его, иначе копаем/рубим.
+func _handle_lmb() -> void:
+	if _is_ui_open():
+		return
+	var block_type := _active_block_type()
+	if block_type == AIR:
+		try_chop(true)
+		return
+	if try_place(block_type):
+		_consume_selected_item()
+
+## Тип блока в активном слоте хотбара или AIR, если слот пуст/не блок.
+func _active_block_type() -> int:
+	if hotbar == null or not hotbar.has_method("get_item"):
+		return AIR
+	var item: Dictionary = hotbar.get_item(hotbar.get_selected())
+	var icon: Texture2D = item.get("icon")
+	if icon == null or int(item.get("count", 0)) <= 0:
+		return AIR
+	return _block_type_for_item(icon)
+
+## Соответствие иконки предмета типу вокселя.
+func _block_type_for_item(icon: Texture2D) -> int:
+	if icon == EARTH_TEX:
+		return DIRT
+	if icon == STONE_TEX:
+		return STONE
+	if icon == WOOD_TEX:
+		return GRASS
+	return AIR
+
+## Тратит один предмет из активного слота после успешной постановки.
+func _consume_selected_item() -> void:
+	if hotbar == null:
+		return
+	var index: int = hotbar.get_selected()
+	var item: Dictionary = hotbar.get_item(index)
+	var left := int(item.get("count", 0)) - 1
+	if left <= 0:
+		hotbar.clear_item(index)
+	else:
+		hotbar.set_item(index, item.get("icon"), left)
+
+## Открыт ли какой-нибудь игровой интерфейс (инвентарь). Пока открыт —
+## копать, ставить и прицеливаться нельзя, но бегать можно.
+func _is_ui_open() -> bool:
+	if inventory == null:
+		return false
+	return inventory.has_method("is_open") and inventory.is_open()
 
 func _face_point(point: Vector3) -> void:
 	# Поворачиваем персонажа лицом к точке удара перед анимацией.

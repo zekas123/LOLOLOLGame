@@ -14,6 +14,10 @@ const GRASS := 1
 const DIRT := 2
 const STONE := 3
 
+# Иконки добычи. Земля и камень — из копки, дерево — из деревьев.
+const EARTH_TEX := preload("res://assets/items/earn.png")
+const STONE_TEX := preload("res://assets/items/stone.png")
+
 # 8 углов ячейки Surface Nets (в воксельных единицах).
 const CORNER_POS := [
 	Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0),
@@ -369,15 +373,16 @@ func _voxel_tint(x: int, y: int, z: int) -> float:
 # Взаимодействие (вызывается из voxel_chunk.gd / character.gd)
 # ---------------------------------------------------------------------------
 
-## Ломает воксели вокруг точки попадания. Возвращает число удалённых блоков.
-func dig_at(world_point: Vector3, world_normal: Vector3) -> int:
+## Ломает воксели вокруг точки попадания.
+## Возвращает словарь {тип вокселя: количество} — что именно выпало.
+func dig_at(world_point: Vector3, world_normal: Vector3) -> Dictionary:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
 	# Сдвигаемся внутрь блока, в который попал луч.
 	var center := _to_voxel(local_point - local_normal * voxel_size * 0.5)
 
 	var dirty := {}
-	var removed := 0
+	var loot := {}
 	var r := dig_radius_voxels
 	var r2 := r * r
 	var reach := int(ceil(r))
@@ -387,26 +392,54 @@ func dig_at(world_point: Vector3, world_normal: Vector3) -> int:
 				if dx * dx + dy * dy + dz * dz > r2:
 					continue
 				var v := center + Vector3i(dx, dy, dz)
-				if _clear_voxel(v):
-					removed += 1
+				var type := _clear_voxel(v)
+				if type != AIR:
+					loot[type] = int(loot.get(type, 0)) + 1
 					_mark_dirty(dirty, v)
 
 	_rebuild_dirty(dirty)
-	return removed
+	_give_loot(loot)
+	return loot
 
-## Ставит блок к внешней стороне грани, в которую попал луч.
-func place_at(world_point: Vector3, world_normal: Vector3) -> bool:
+## Ставит блок заданного типа к внешней стороне грани, в которую попал луч.
+func place_at(world_point: Vector3, world_normal: Vector3, block_type: int = GRASS) -> bool:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
 	var v := _to_voxel(local_point + local_normal * voxel_size * 0.5)
-	var type := GRASS if local_normal.y > 0.5 else DIRT
-	if not _set_voxel(v, type):
+	if not _set_voxel(v, block_type):
 		return false
 
 	var dirty := {}
 	_mark_dirty(dirty, v)
 	_rebuild_dirty(dirty)
 	return true
+
+## Отдаёт добычу в хотбар игрока. Земля и трава считаются «землёй».
+func _give_loot(loot: Dictionary) -> void:
+	if loot.is_empty():
+		return
+	var hotbar := _find_hotbar(get_tree().root)
+	if hotbar == null or not hotbar.has_method("add_item"):
+		return
+
+	var earth := int(loot.get(GRASS, 0)) + int(loot.get(DIRT, 0))
+	if earth > 0:
+		hotbar.add_item(EARTH_TEX, earth)
+	var stone := int(loot.get(STONE, 0))
+	if stone > 0:
+		hotbar.add_item(STONE_TEX, stone)
+
+## Ищет HUD-хотбар по всему дереву сцены (он может быть где угодно).
+func _find_hotbar(node: Node) -> Node:
+	if node == null:
+		return null
+	if node.name == "Hotbar" and node.has_method("add_item"):
+		return node
+	for child in node.get_children():
+		var found := _find_hotbar(child)
+		if found != null:
+			return found
+	return null
 
 ## Проверка для тестов/отладки: есть ли блок в мировых координатах.
 func is_solid_world(world_point: Vector3) -> bool:
@@ -430,14 +463,16 @@ func _in_bounds(v: Vector3i) -> bool:
 		and v.y >= 0 and v.y < world_height \
 		and v.z >= 0 and v.z < world_size_z
 
-func _clear_voxel(v: Vector3i) -> bool:
+## Убирает воксель. Возвращает его тип или AIR, если убирать было нечего.
+func _clear_voxel(v: Vector3i) -> int:
 	if not _in_bounds(v):
-		return false
+		return AIR
 	var i := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
-	if _voxels[i] == AIR:
-		return false
+	var type := _voxels[i]
+	if type == AIR:
+		return AIR
 	_voxels[i] = AIR
-	return true
+	return type
 
 func _set_voxel(v: Vector3i, type: int) -> bool:
 	if not _in_bounds(v):

@@ -45,8 +45,8 @@ func rebuild() -> void:
 	else:
 		collision_shape.shape = null
 
-func dig_at(world_point: Vector3, world_normal: Vector3) -> void:
-	terrain.dig_at(world_point, world_normal)
+func dig_at(world_point: Vector3, world_normal: Vector3) -> Dictionary:
+	return terrain.dig_at(world_point, world_normal)
 
-func place_at(world_point: Vector3, world_normal: Vector3) -> void:
-	terrain.place_at(world_point, world_normal)
+func place_at(world_point: Vector3, world_normal: Vector3, block_type: int) -> bool:
+	return terrain.place_at(world_point, world_normal, block_type)
