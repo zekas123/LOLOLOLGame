@@ -1,7 +1,6 @@
 extends StaticBody3D
 ## Дерево: держит несколько ударов, затем падает и отдаёт древесину в хотбар.
 
-const WOOD_TEX := preload("res://assets/items/wood.png")
 const WOOD_DROP := 10
 
 @export var max_health: int = 3
@@ -31,7 +30,7 @@ func chop_down() -> void:
 func _give_wood(amount: int) -> void:
 	var hotbar := _find_hotbar(get_tree().root)
 	if hotbar != null and hotbar.has_method("add_item"):
-		hotbar.add_item(WOOD_TEX, amount)
+		hotbar.add_item(&"wood", amount)
 
 func _find_hotbar(node: Node) -> Node:
 	if node == null:

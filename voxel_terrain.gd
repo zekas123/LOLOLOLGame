@@ -14,10 +14,6 @@ const GRASS := 1
 const DIRT := 2
 const STONE := 3
 
-# Иконки добычи. Земля и камень — из копки, дерево — из деревьев.
-const EARTH_TEX := preload("res://assets/items/earn.png")
-const STONE_TEX := preload("res://assets/items/stone.png")
-
 # 8 углов ячейки Surface Nets (в воксельных единицах).
 const CORNER_POS := [
 	Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0),
@@ -374,8 +370,9 @@ func _voxel_tint(x: int, y: int, z: int) -> float:
 # ---------------------------------------------------------------------------
 
 ## Ломает воксели вокруг точки попадания.
+## allowed_types — какие типы вокселей разрешено убирать (пустой массив = любые).
 ## Возвращает словарь {тип вокселя: количество} — что именно выпало.
-func dig_at(world_point: Vector3, world_normal: Vector3) -> Dictionary:
+func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = []) -> Dictionary:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
 	# Сдвигаемся внутрь блока, в который попал луч.
@@ -392,7 +389,7 @@ func dig_at(world_point: Vector3, world_normal: Vector3) -> Dictionary:
 				if dx * dx + dy * dy + dz * dz > r2:
 					continue
 				var v := center + Vector3i(dx, dy, dz)
-				var type := _clear_voxel(v)
+				var type := _clear_voxel(v, allowed_types)
 				if type != AIR:
 					loot[type] = int(loot.get(type, 0)) + 1
 					_mark_dirty(dirty, v)
@@ -400,6 +397,15 @@ func dig_at(world_point: Vector3, world_normal: Vector3) -> Dictionary:
 	_rebuild_dirty(dirty)
 	_give_loot(loot)
 	return loot
+
+## Тип вокселя, в который попал бы удар (без изменения мира).
+func get_voxel_type_at(world_point: Vector3, world_normal: Vector3) -> int:
+	var local_point := to_local(world_point)
+	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
+	var v := _to_voxel(local_point - local_normal * voxel_size * 0.5)
+	if not _in_bounds(v):
+		return AIR
+	return _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)]
 
 ## Ставит блок заданного типа к внешней стороне грани, в которую попал луч.
 func place_at(world_point: Vector3, world_normal: Vector3, block_type: int = GRASS) -> bool:
@@ -424,10 +430,10 @@ func _give_loot(loot: Dictionary) -> void:
 
 	var earth := int(loot.get(GRASS, 0)) + int(loot.get(DIRT, 0))
 	if earth > 0:
-		hotbar.add_item(EARTH_TEX, earth)
+		hotbar.add_item(&"earth", earth)
 	var stone := int(loot.get(STONE, 0))
 	if stone > 0:
-		hotbar.add_item(STONE_TEX, stone)
+		hotbar.add_item(&"stone", stone)
 
 ## Ищет HUD-хотбар по всему дереву сцены (он может быть где угодно).
 func _find_hotbar(node: Node) -> Node:
@@ -463,13 +469,16 @@ func _in_bounds(v: Vector3i) -> bool:
 		and v.y >= 0 and v.y < world_height \
 		and v.z >= 0 and v.z < world_size_z
 
-## Убирает воксель. Возвращает его тип или AIR, если убирать было нечего.
-func _clear_voxel(v: Vector3i) -> int:
+## Убирает воксель, если его тип разрешён инструментом.
+## Возвращает тип убранного вокселя или AIR, если убирать было нечего.
+func _clear_voxel(v: Vector3i, allowed_types: Array = []) -> int:
 	if not _in_bounds(v):
 		return AIR
 	var i := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
 	var type := _voxels[i]
 	if type == AIR:
+		return AIR
+	if not allowed_types.is_empty() and type not in allowed_types:
 		return AIR
 	_voxels[i] = AIR
 	return type

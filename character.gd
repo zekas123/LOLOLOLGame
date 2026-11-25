@@ -41,7 +41,6 @@ const AIM_SPEED := 240.0             # Скорость перемещения �
 const TURN_SMOOTH_AIM := 18.0        # Поворот корпуса по камере в прицеле
 
 # --- Взаимодействие и анимации ---
-const CHOP_INTERVAL := 0.45      # Задержка между ударами по дереву при зажатой ЛКМ
 const RAY_LENGTH := 900.0       # Дальность луча взаимодействия от камеры
 const ATTACK_SPEED := 2.0        # Множитель скорости проигрывания анимации удара
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
@@ -53,10 +52,8 @@ const GRASS := 1
 const DIRT := 2
 const STONE := 3
 
-# Иконки предметов. По ним определяем, что именно держит игрок.
-const EARTH_TEX := preload("res://assets/items/earn.png")
-const STONE_TEX := preload("res://assets/items/stone.png")
-const WOOD_TEX := preload("res://assets/items/wood.png")
+# Единый реестр предметов/инструментов.
+const ItemDB := preload("res://item_db.gd")
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
@@ -179,7 +176,8 @@ func _physics_process(delta: float) -> void:
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
 
-	# Прицел: красный, когда наведён на ломаемое дерево или воксельный террейн
+	# Прицел: красный, только если текущим предметом реально можно
+	# воздействовать на цель (правильный инструмент / блок в руке).
 	var hovering_tree := false
 	var hovering_terrain := false
 	interaction_ray.force_raycast_update()
@@ -188,15 +186,30 @@ func _physics_process(delta: float) -> void:
 		if collider != null:
 			hovering_tree = collider.is_in_group("choppable_trees")
 			hovering_terrain = collider.is_in_group("voxel_terrain")
-	crosshair_dot.color = Color(1.0, 0.35, 0.35) if (hovering_tree or hovering_terrain) else Color(1, 1, 1, 0.85)
 
-	# Удержание ЛКМ: автоматически рубим только деревья. Копка террейна и
-	# постановка блоков срабатывают по одному нажатию (см. _input).
+	var active_id := _active_item_id()
+	var can_act := false
+	if hovering_tree:
+		can_act = ItemDB.is_tool_item(active_id) and ItemDB.tool_chops_trees(active_id)
+	elif hovering_terrain:
+		if ItemDB.is_block_item(active_id):
+			can_act = true
+		elif ItemDB.is_tool_item(active_id):
+			var hit_normal: Vector3 = interaction_ray.get_collision_normal()
+			var hit_point: Vector3 = interaction_ray.get_collision_point()
+			var voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(hit_point, hit_normal)
+			can_act = ItemDB.tool_can_mine_voxel(active_id, voxel_type)
+	crosshair_dot.color = Color(1.0, 0.35, 0.35) if can_act else Color(1, 1, 1, 0.85)
+
+	# Удержание ЛКМ: автоповтор только для рубки дерева подходящим инструментом.
+	# Копка террейна и постановка блоков — по одному нажатию (см. _input).
 	chop_cooldown -= delta
 	var lmb_held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if hovering_tree and lmb_held and not _is_ui_open() and chop_cooldown <= 0.0:
-		try_chop()
-		chop_cooldown = CHOP_INTERVAL
+		var tool_id := _active_tool_id()
+		if tool_id != &"" and ItemDB.tool_chops_trees(tool_id):
+			_use_tool(tool_id)
+			chop_cooldown = ItemDB.tool_cooldown(tool_id)
 
 func _try_step_up(delta: float) -> void:
 	# Автоматически заходим на низкую ступеньку (один воксель), вместо того
@@ -334,30 +347,44 @@ func _on_animation_finished(anim_name: StringName) -> void:
 	if anim_name == "Attack":
 		is_attacking = false
 
-func try_chop(force: bool = false) -> void:
-	# Не даём прервать текущую анимацию удара новым кликом
+## Использовать инструмент по цели под прицелом.
+## Инструмент сам решает, что ему доступно: деревья (chops_trees) и/или
+## конкретные типы вокселей (voxel_types). Всё описано в item_db.gd.
+func _use_tool(tool_id: StringName) -> void:
+	# Не даём прервать текущую анимацию удара новым кликом.
 	if is_attacking or _is_ui_open():
+		return
+	if not ItemDB.is_tool_item(tool_id):
 		return
 
 	interaction_ray.force_raycast_update()
-	if interaction_ray.is_colliding():
-		var target = interaction_ray.get_collider()
-		var hit_point: Vector3 = interaction_ray.get_collision_point()
+	if not interaction_ray.is_colliding():
+		return
+	var target = interaction_ray.get_collider()
+	if target == null:
+		return
+	var hit_point: Vector3 = interaction_ray.get_collision_point()
 
-		# Воксельный террейн: выбиваем блок из холма.
-		if target and target.is_in_group("voxel_terrain"):
-			var hit_normal: Vector3 = interaction_ray.get_collision_normal()
-			_face_point(hit_point)
-			target.dig_at(hit_point, hit_normal)
-			_play_attack()
+	# Деревья: только инструмент с флагом chops_trees (топор).
+	if target.is_in_group("choppable_trees"):
+		if not ItemDB.tool_chops_trees(tool_id):
+			return
+		_face_point(hit_point)
+		target.take_damage(ItemDB.tool_power(tool_id))
+		_play_attack()
+		return
 
-		# Дерево: наносим урон.
-		elif target and target.is_in_group("choppable_trees"):
-			_face_point(hit_point)
-			target.take_damage(1)
-			_play_attack()
-	if force:
-		chop_cooldown = CHOP_INTERVAL
+	# Воксельный террейн: только разрешённые типы блоков.
+	if target.is_in_group("voxel_terrain"):
+		var hit_normal: Vector3 = interaction_ray.get_collision_normal()
+		var voxel_type: int = target.get_voxel_type_at(hit_point, hit_normal)
+		if voxel_type == AIR:
+			return
+		if not ItemDB.tool_can_mine_voxel(tool_id, voxel_type):
+			return
+		_face_point(hit_point)
+		target.dig_at(hit_point, hit_normal, ItemDB.tool_voxel_types(tool_id))
+		_play_attack()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
 ## Возвращает true, если блок действительно появился (тогда предмет тратится).
@@ -383,39 +410,38 @@ func try_place(block_type: int) -> bool:
 	return target.place_at(hit_point, hit_normal, block_type)
 
 # ---------------------------------------------------------------------------
-# ЛКМ: универсальное действие — поставить блок или копать/рубить
+# ЛКМ: универсальное действие — блок ставим, инструментом добываем
 # ---------------------------------------------------------------------------
 
-## Если в активном слоте лежит блок — ставим его, иначе копаем/рубим.
+## Рука пустая — ничего не ломаем. Блок в руке — ставим. Инструмент — применяем.
 func _handle_lmb() -> void:
 	if _is_ui_open():
 		return
-	var block_type := _active_block_type()
-	if block_type == AIR:
-		try_chop(true)
+	var item_id := _active_item_id()
+	if item_id == &"":
+		return # без инструмента/блока ломать нечем
+	if ItemDB.is_block_item(item_id):
+		if try_place(ItemDB.block_type(item_id)):
+			_consume_selected_item()
 		return
-	if try_place(block_type):
-		_consume_selected_item()
+	if ItemDB.is_tool_item(item_id):
+		_use_tool(item_id)
 
-## Тип блока в активном слоте хотбара или AIR, если слот пуст/не блок.
-func _active_block_type() -> int:
+## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
+func _active_item_id() -> StringName:
 	if hotbar == null or not hotbar.has_method("get_item"):
-		return AIR
+		return &""
 	var item: Dictionary = hotbar.get_item(hotbar.get_selected())
-	var icon: Texture2D = item.get("icon")
-	if icon == null or int(item.get("count", 0)) <= 0:
-		return AIR
-	return _block_type_for_item(icon)
+	if int(item.get("count", 0)) <= 0:
+		return &""
+	return StringName(item.get("id", &""))
 
-## Соответствие иконки предмета типу вокселя.
-func _block_type_for_item(icon: Texture2D) -> int:
-	if icon == EARTH_TEX:
-		return DIRT
-	if icon == STONE_TEX:
-		return STONE
-	if icon == WOOD_TEX:
-		return GRASS
-	return AIR
+## id инструмента в активном слоте (пустая строка, если там не инструмент).
+func _active_tool_id() -> StringName:
+	var item_id := _active_item_id()
+	if item_id != &"" and ItemDB.is_tool_item(item_id):
+		return item_id
+	return &""
 
 ## Тратит один предмет из активного слота после успешной постановки.
 func _consume_selected_item() -> void:
@@ -427,7 +453,7 @@ func _consume_selected_item() -> void:
 	if left <= 0:
 		hotbar.clear_item(index)
 	else:
-		hotbar.set_item(index, item.get("icon"), left)
+		hotbar.set_item(index, StringName(item.get("id", &"")), left)
 
 ## Открыт ли какой-нибудь игровой интерфейс (инвентарь). Пока открыт —
 ## копать, ставить и прицеливаться нельзя, но бегать можно.

@@ -16,11 +16,7 @@ const SLOT_GAP := 8
 const MARGIN := 24.0
 
 const HotbarSlot := preload("res://hotbar_slot.gd")
-
-# Текстуры предметов.
-const DIRT_TEX := preload("res://assets/items/earn.png")
-const STONE_TEX := preload("res://assets/items/stone.png")
-const WOOD_TEX := preload("res://assets/items/wood.png")
+const ItemDB := preload("res://item_db.gd")
 
 var _selected := 0
 var _hud_root: Control
@@ -37,10 +33,15 @@ func _ready() -> void:
 	layer = 5
 
 	for i in SLOT_COUNT:
-		_items.append({"icon": null, "count": 0})
+		_items.append({"id": &"", "icon": null, "count": 0})
 
 	_build_hud()
 	_apply_selection_visuals()
+
+	# Стартовый набор инструментов: без них блоки не ломаются.
+	add_item(&"pickaxe", 1)
+	add_item(&"shovel", 1)
+	add_item(&"axe", 1)
 
 
 # ---------------------------------------------------------------------------
@@ -49,6 +50,10 @@ func _ready() -> void:
 
 func get_selected() -> int:
 	return _selected
+
+## id предмета в активном слоте (пустая строка, если слот пуст).
+func get_selected_id() -> StringName:
+	return StringName(_items[_selected].get("id", &""))
 
 func select(index: int) -> void:
 	var wanted := clampi(index, 0, SLOT_COUNT - 1)
@@ -59,47 +64,83 @@ func select(index: int) -> void:
 	_apply_selection_visuals()
 	slot_selected.emit(_selected)
 
-func set_item(index: int, icon: Texture2D, count: int = 1) -> void:
+func set_item(index: int, item_id: StringName, count: int = 1) -> void:
 	if index < 0 or index >= SLOT_COUNT:
 		return
-	_items[index] = {"icon": icon, "count": count}
+	if not ItemDB.has(item_id):
+		clear_item(index)
+		return
+	var icon := ItemDB.icon(item_id)
+	_items[index] = {"id": item_id, "icon": icon, "count": count}
 	_slots[index].set_item(icon, count)
 	slot_changed.emit(index)
 
 func clear_item(index: int) -> void:
 	if index < 0 or index >= SLOT_COUNT:
 		return
-	_items[index] = {"icon": null, "count": 0}
+	_items[index] = {"id": &"", "icon": null, "count": 0}
 	_slots[index].clear_item()
 	slot_changed.emit(index)
 
-## Добавить предмет: ищет слот с таким же item (по текстуре) или первый пустой.
-## Возвращает true, если удалось добавить.
-func add_item(icon: Texture2D, amount: int = 1) -> bool:
-	if icon == null or amount <= 0:
+## Добавить предмет по id. Сначала заполняет хотбар, затем — сетку инвентаря.
+## Возвращает true, если удалось положить хотя бы часть.
+func add_item(item_id: StringName, amount: int = 1) -> bool:
+	if not ItemDB.has(item_id) or amount <= 0:
 		return false
-	# Сначала ищем слот с тем же предметом.
+
+	var left := _add_to_hotbar(item_id, amount)
+	if left > 0:
+		left = _add_to_inventory_grid(item_id, left)
+	return left < amount
+
+## Возвращает остаток, который не поместился в хотбар.
+func _add_to_hotbar(item_id: StringName, amount: int) -> int:
+	var icon := ItemDB.icon(item_id)
+	var cap := ItemDB.max_stack(item_id)
+	var left := amount
+
+	# 1. Докладываем в существующий стек того же предмета.
 	for i in SLOT_COUNT:
-		var item := _items[i]
-		if item.icon == icon:
-			var new_count: int = item.count + amount
-			_items[i] = {"icon": icon, "count": new_count}
-			_slots[i].set_item(icon, new_count)
-			slot_changed.emit(i)
-			return true
-	# Ищем пустой слот.
+		if left <= 0:
+			break
+		if _items[i].id != item_id:
+			continue
+		var current: int = _items[i].count
+		if current >= cap:
+			continue
+		var add := mini(left, cap - current)
+		_items[i] = {"id": item_id, "icon": icon, "count": current + add}
+		_slots[i].set_item(icon, current + add)
+		slot_changed.emit(i)
+		left -= add
+
+	# 2. Кладём в первый пустой слот.
 	for i in SLOT_COUNT:
-		if _items[i].icon == null:
-			_items[i] = {"icon": icon, "count": amount}
-			_slots[i].set_item(icon, amount)
-			slot_changed.emit(i)
-			return true
-	# Инвентарь полон — выкидываем на землю можно сделать позже.
-	return false
+		if left <= 0:
+			break
+		if _items[i].id != &"":
+			continue
+		var add := mini(left, cap)
+		_items[i] = {"id": item_id, "icon": icon, "count": add}
+		_slots[i].set_item(icon, add)
+		slot_changed.emit(i)
+		left -= add
+
+	return left
+
+## Остаток уходит в сетку инвентаря (если она есть рядом).
+func _add_to_inventory_grid(item_id: StringName, amount: int) -> int:
+	var parent := get_parent()
+	if parent == null:
+		return amount
+	var inventory := parent.get_node_or_null("Inventory")
+	if inventory == null or not inventory.has_method("add_item_to_grid"):
+		return amount
+	return inventory.add_item_to_grid(item_id, amount)
 
 func get_item(index: int) -> Dictionary:
 	if index < 0 or index >= SLOT_COUNT:
-		return {"icon": null, "count": 0}
+		return {"id": &"", "icon": null, "count": 0}
 	# Возвращаем копию, чтобы внешний код не мог модифицировать внутреннее состояние
 	return _items[index].duplicate()
 

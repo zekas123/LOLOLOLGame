@@ -18,6 +18,7 @@ const HOTBAR_SLOT_SIZE := 62.0
 const HOTBAR_GAP := 8
 
 const HotbarSlot := preload("res://hotbar_slot.gd")
+const ItemDB := preload("res://item_db.gd")
 
 const CHAR_WINDOW_SIZE := Vector2(380.0, 566.0)
 const INV_WINDOW_SIZE := Vector2(620.0, 566.0)
@@ -41,6 +42,8 @@ var _inv_window: PanelWindow
 var _windows: Array[PanelWindow] = []
 var _is_open := false
 var _slots: Array[Panel] = []
+# Реальное содержимое сетки: {id, count}. Слоты _slots только рисуют его.
+var _grid_items: Array[Dictionary] = []
 var _hotbar: Node
 var _hotbar_slots: Array[Panel] = []
 var _active_hotbar := 0
@@ -51,6 +54,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	_build()
+	_ensure_grid_items()
+	for i in _grid_items.size():
+		_refresh_grid_slot(i)
 	_bind_hotbar()
 	_root.visible = false
 
@@ -131,6 +137,71 @@ func clear_slot(index: int) -> void:
 	var lbl := slot.get_node("Count") as Label
 	lbl.text = ""
 	lbl.visible = false
+
+
+# ---------------------------------------------------------------------------
+# Хранилище сетки (переполнение хотбара)
+# ---------------------------------------------------------------------------
+
+## Кладёт предмет в сетку. Возвращает остаток, который не поместился.
+func add_item_to_grid(item_id: StringName, amount: int) -> int:
+	_ensure_grid_items()
+	if not ItemDB.has(item_id) or amount <= 0:
+		return amount
+
+	var cap := ItemDB.max_stack(item_id)
+	var left := amount
+
+	# 1. Докладываем в существующий стек.
+	for i in _grid_items.size():
+		if left <= 0:
+			break
+		if _grid_items[i].get("id", &"") != item_id:
+			continue
+		var current := int(_grid_items[i].get("count", 0))
+		if current >= cap:
+			continue
+		var add := mini(left, cap - current)
+		_grid_items[i]["count"] = current + add
+		_refresh_grid_slot(i)
+		left -= add
+
+	# 2. Занимаем пустые слоты.
+	for i in _grid_items.size():
+		if left <= 0:
+			break
+		if _grid_items[i].get("id", &"") != &"":
+			continue
+		var add := mini(left, cap)
+		_grid_items[i] = {"id": item_id, "count": add}
+		_refresh_grid_slot(i)
+		left -= add
+
+	return left
+
+## Содержимое слота сетки (копия).
+func get_grid_item(index: int) -> Dictionary:
+	_ensure_grid_items()
+	if index < 0 or index >= _grid_items.size():
+		return {"id": &"", "count": 0}
+	return _grid_items[index].duplicate()
+
+func _ensure_grid_items() -> void:
+	var wanted := maxi(_slots.size(), GRID_COLUMNS * GRID_ROWS)
+	while _grid_items.size() < wanted:
+		_grid_items.append({"id": &"", "count": 0})
+
+func _refresh_grid_slot(index: int) -> void:
+	if index < 0 or index >= _grid_items.size() or index >= _slots.size():
+		return
+	var item := _grid_items[index]
+	var item_id: StringName = item.get("id", &"")
+	var count := int(item.get("count", 0))
+	var icon := ItemDB.icon(item_id)
+	if icon == null or count <= 0:
+		clear_slot(index)
+	else:
+		set_slot(index, icon, count)
 
 
 # ---------------------------------------------------------------------------
@@ -432,10 +503,13 @@ func _sync_hotbar_slot(index: int) -> void:
 		return
 	var data: Dictionary = _hotbar.get_item(index)
 	var icon: Texture2D = data.get("icon")
+	var item_id: StringName = data.get("id", &"")
 	if icon == null:
 		_hotbar_slots[index].clear_item()
+		_hotbar_slots[index].tooltip_text = "Слот %d" % (index + 1)
 	else:
 		_hotbar_slots[index].set_item(icon, int(data.get("count", 0)))
+		_hotbar_slots[index].tooltip_text = ItemDB.display_name(item_id)
 
 
 # ---------------------------------------------------------------------------

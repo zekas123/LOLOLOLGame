@@ -59,7 +59,7 @@ theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 16
-text = "ЛКМ — копать / ставить блок (по слоту)   ПКМ — прицел (зажать)   Ctrl+Колесо — зум   Колесо — хотбар   Shift — бег   1–5 — слот   Tab — инвентарь"
+text = "ЛКМ — инструмент/блок · Кирка→камень · Лопата→земля · Топор→дерево · ПКМ — прицел · Колесо — слот · Tab — инвентарь"
 horizontal_alignment = 1
 
 [node name="Hotbar" parent="." instance=ExtResource("4_hotbar")]
