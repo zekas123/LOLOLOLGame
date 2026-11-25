@@ -56,33 +56,22 @@ const HILLS := [
 @export var grass_color := Color(0.30, 0.60, 0.20)
 @export var dirt_color := Color(0.36, 0.24, 0.14)
 @export var stone_color := Color(0.44, 0.44, 0.46)
+@export var wood_color := Color(0.55, 0.35, 0.20)
 
 var _voxels := PackedByteArray()
 var _stride_y := 0
 var _stride_z := 0
 var _chunks: Dictionary = {}
 var _chunk_script: Script = preload("res://voxel_chunk.gd")
-var _materials: Dictionary = {}  # тип вокселя -> StandardMaterial3D
-var _surfaces: Dictionary = {}   # тип вокселя -> {verts, norms, cols, idx, faces}
-
-var _grass_tex: Texture2D
-var _dirt_tex: Texture2D
-var _stone_tex: Texture2D
-var _wood_tex: Texture2D
+var _material: StandardMaterial3D
 
 func _ready() -> void:
-	# Загружаем текстуры блоков из texture/earth/ и создаём материалы.
-	_grass_tex = preload("res://assets/textures/grass.png")
-	_dirt_tex = preload("res://assets/textures/earth.png")
-	_stone_tex = preload("res://assets/textures/stone.png")
-	_wood_tex = preload("res://assets/textures/wood.png")
-
-	_materials = {
-		GRASS: _make_material(_grass_tex),
-		DIRT: _make_material(_dirt_tex),
-		STONE: _make_material(_stone_tex),
-		WOOD: _make_material(_wood_tex),
-	}
+	# Один материал для всего террейна — плоские вершинные цвета без текстур.
+	_material = StandardMaterial3D.new()
+	_material.vertex_color_use_as_albedo = true
+	_material.vertex_color_is_srgb = true
+	_material.roughness = 0.95
+	_material.metallic = 0.0
 
 	var t0 := Time.get_ticks_msec()
 	_generate_world()
@@ -90,15 +79,6 @@ func _ready() -> void:
 	print("[VoxelTerrain] чанков: %d, вокселей: %d, генерация: %d мс" % [
 		_chunks.size(), _voxels.size(), Time.get_ticks_msec() - t0
 	])
-
-func _make_material(tex: Texture2D) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.albedo_texture = tex
-	mat.roughness = 0.95
-	mat.metallic = 0.0
-	return mat
 
 # ---------------------------------------------------------------------------
 # Генерация
@@ -156,7 +136,7 @@ func _create_chunks() -> void:
 				(cx * chunk_size - world_size_x * 0.5) * voxel_size,
 				0.0,
 				(cz * chunk_size - world_size_z * 0.5) * voxel_size)
-			chunk.setup(self, Vector2i(cx, cz), _materials)
+			chunk.setup(self, Vector2i(cx, cz), _material)
 			add_child(chunk)
 			_chunks[Vector2i(cx, cz)] = chunk
 			chunk.rebuild()
@@ -166,7 +146,11 @@ func _create_chunks() -> void:
 # ---------------------------------------------------------------------------
 
 func build_chunk_arrays(coord: Vector2i) -> Dictionary:
-	self._surfaces = {}
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var faces := PackedVector3Array()
 
 	var base_x := coord.x * chunk_size
 	var base_z := coord.y * chunk_size
@@ -210,8 +194,7 @@ func build_chunk_arrays(coord: Vector2i) -> Dictionary:
 						var quad := [c00, c10, c11, c01]
 						if s0:
 							quad = [c00, c01, c11, c10]
-						var btype := int(c00[2]) if c00.size() > 2 else STONE
-						_emit_quad(self._surfaces, btype, quad,
+						_emit_quad(verts, normals, colors, indices, faces, quad,
 							Vector3(1, 0, 0) if s0 else Vector3(-1, 0, 0))
 
 				# Ребро по Y.
@@ -224,8 +207,7 @@ func build_chunk_arrays(coord: Vector2i) -> Dictionary:
 						var quad := [c00, c10, c11, c01]
 						if not s0:
 							quad = [c00, c01, c11, c10]
-						var btype := int(c00[2]) if c00.size() > 2 else STONE
-						_emit_quad(self._surfaces, btype, quad,
+						_emit_quad(verts, normals, colors, indices, faces, quad,
 							Vector3(0, 1, 0) if s0 else Vector3(0, -1, 0))
 
 				# Ребро по Z.
@@ -238,22 +220,16 @@ func build_chunk_arrays(coord: Vector2i) -> Dictionary:
 						var quad := [c00, c10, c11, c01]
 						if s0:
 							quad = [c00, c01, c11, c10]
-						var btype := int(c00[2]) if c00.size() > 2 else STONE
-						_emit_quad(self._surfaces, btype, quad,
+						_emit_quad(verts, normals, colors, indices, faces, quad,
 							Vector3(0, 0, 1) if s0 else Vector3(0, 0, -1))
 
-	# Конвертируем обычные Array в Packed для ArrayMesh.
-	var packed := {}
-	for type in self._surfaces.keys():
-		var s := self._surfaces[type] as Dictionary
-		packed[type] = {
-			"vertices": PackedVector3Array(s["verts"]),
-			"normals": PackedVector3Array(s["norms"]),
-			"colors": PackedColorArray(s["cols"]),
-			"indices": PackedInt32Array(s["idx"]),
-			"faces": PackedVector3Array(s["faces"]),
-		}
-	return packed
+	return {
+		"vertices": verts,
+		"normals": normals,
+		"colors": colors,
+		"indices": indices,
+		"faces": faces,
+	}
 
 ## Вершина ячейки Surface Nets: среднее точек пересечения рёбер куба.
 ## Возвращает [позиция в локальных координатах чанка, цвет] или null.
@@ -317,8 +293,10 @@ func _surface_vertex(cx: int, cy: int, cz: int, base_x: int, base_z: int):
 		base = grass_color
 	elif type == DIRT:
 		base = dirt_color
+	elif type == WOOD:
+		base = wood_color
 	var tint := _voxel_tint(cx, cy, cz)
-	return [pos, Color(base.r * tint, base.g * tint, base.b * tint, 1.0), type]
+	return [pos, Color(base.r * tint, base.g * tint, base.b * tint, 1.0)]
 
 func _cell(cells: Dictionary, cx: int, cy: int, cz: int):
 	return cells.get(Vector3i(cx, cy, cz))
@@ -326,28 +304,23 @@ func _cell(cells: Dictionary, cx: int, cy: int, cz: int):
 ## Собирает квад из 4 ячеек. Каждый треугольник ориентируем отдельно:
 ## скрученный квад иначе дал бы грань, смотрящую внутрь, и дырку в меше.
 func _emit_quad(
-	surfaces: Dictionary,
-	type: int,
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+	indices: PackedInt32Array,
+	faces: PackedVector3Array,
 	quad: Array,
 	expected: Vector3
 ) -> void:
-	var surf := _get_or_create_surface(surfaces, type)
-	_emit_triangle(surf, quad[0], quad[1], quad[2], expected)
-	_emit_triangle(surf, quad[0], quad[2], quad[3], expected)
-
-func _get_or_create_surface(surfaces: Dictionary, type: int) -> Dictionary:
-	if not surfaces.has(type):
-		surfaces[type] = {
-			"verts": [],
-			"norms": [],
-			"cols": [],
-			"idx": [],
-			"faces": [],
-		}
-	return surfaces[type]
+	_emit_triangle(verts, normals, colors, indices, faces, quad[0], quad[1], quad[2], expected)
+	_emit_triangle(verts, normals, colors, indices, faces, quad[0], quad[2], quad[3], expected)
 
 func _emit_triangle(
-	surf: Dictionary,
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+	indices: PackedInt32Array,
+	faces: PackedVector3Array,
 	p0: Array,
 	p1: Array,
 	p2: Array,
@@ -375,20 +348,20 @@ func _emit_triangle(
 		cross = -cross
 
 	var n := cross.normalized()
-	surf["verts"].append(a)
-	surf["norms"].append(n)
-	surf["cols"].append(col_a)
-	surf["verts"].append(b)
-	surf["norms"].append(n)
-	surf["cols"].append(col_b)
-	surf["verts"].append(c)
-	surf["norms"].append(n)
-	surf["cols"].append(col_c)
-	var start := int(surf["verts"].size()) - 3
+	var start := verts.size()
+	verts.append(a)
+	normals.append(n)
+	colors.append(col_a)
+	verts.append(b)
+	normals.append(n)
+	colors.append(col_b)
+	verts.append(c)
+	normals.append(n)
+	colors.append(col_c)
 	for k in 3:
 		var idx := start + k
-		surf["idx"].append(idx)
-		surf["faces"].append(surf["verts"][idx])
+		indices.append(idx)
+		faces.append(verts[idx])
 
 func _voxel_tint(x: int, y: int, z: int) -> float:
 	# Дешёвый детерминированный шум, чтобы грани не были одного цвета.

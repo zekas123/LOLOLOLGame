@@ -51,6 +51,7 @@ const AIR := 0
 const GRASS := 1
 const DIRT := 2
 const STONE := 3
+const WOOD := 4
 
 # Единый реестр предметов/инструментов.
 const ItemDB := preload("res://item_db.gd")
@@ -380,10 +381,18 @@ func _use_tool(tool_id: StringName) -> void:
 		var voxel_type: int = target.get_voxel_type_at(hit_point, hit_normal)
 		if voxel_type == AIR:
 			return
-		if not ItemDB.tool_can_mine_voxel(tool_id, voxel_type):
+		# Топор может рубить блоки дерева в террейне, даже если они не в
+		# voxel_types инструмента (у топора voxel_types = []).
+		var can_mine := ItemDB.tool_can_mine_voxel(tool_id, voxel_type)
+		if not can_mine and ItemDB.tool_chops_trees(tool_id) and voxel_type == WOOD:
+			can_mine = true
+		if not can_mine:
 			return
 		_face_point(hit_point)
-		target.dig_at(hit_point, hit_normal, ItemDB.tool_voxel_types(tool_id))
+		var allowed := ItemDB.tool_voxel_types(tool_id)
+		if ItemDB.tool_chops_trees(tool_id) and voxel_type == WOOD:
+			allowed = [WOOD]
+		target.dig_at(hit_point, hit_normal, allowed)
 		_play_attack()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
