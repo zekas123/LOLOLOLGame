@@ -665,21 +665,18 @@ func _on_slot_gui_input(slot: HotbarSlot, index: int, event: InputEvent) -> void
 			return
 		_drag_index = index
 		_drag_item = item.duplicate()
-		_drag_offset = mb.position - slot.get_global_position()
+		# Смещение курсора относительно иконки (глобальные координаты).
+		_drag_offset = mb.global_position - slot.get_global_position()
 		_clear_grid_slot(index)
 		_drag_icon.texture = ItemDB.icon(item.get("id", &""))
-		_drag_icon.custom_minimum_size = Vector2(52.0, 52.0)
+		_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
+		_drag_icon.position = slot.get_global_position()
 		_drag_icon.visible = true
 		return
 
 	# Отпустили ЛКМ — завершаем перетаскивание.
 	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
-		var target_index := -1
-		for i in _slots.size():
-			var s: HotbarSlot = _slots[i] as HotbarSlot
-			if s.has_point(mb.position - s.get_global_position()):
-				target_index = i
-				break
+		var target_index := _find_slot_under_cursor(mb.global_position)
 
 		if target_index >= 0 and target_index != _drag_index:
 			# Меняем предметы местами.
@@ -697,6 +694,17 @@ func _on_slot_gui_input(slot: HotbarSlot, index: int, event: InputEvent) -> void
 		_drag_item = {}
 		_drag_icon.visible = false
 		_drag_icon.texture = null
+
+## Находит индекс слота сетки под заданной глобальной позицией курсора.
+func _find_slot_under_cursor(global_pos: Vector2) -> int:
+	for i in _slots.size():
+		var slot: HotbarSlot = _slots[i] as HotbarSlot
+		var slot_pos := slot.get_global_position()
+		var slot_size := slot.size
+		var rect := Rect2(slot_pos, slot_size)
+		if rect.has_point(global_pos):
+			return i
+	return -1
 
 
 func _box(bg: Color, border: Color, radius: int, border_width: int) -> StyleBoxFlat:
