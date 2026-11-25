@@ -139,15 +139,7 @@ func _physics_process(delta: float) -> void:
 
 		var current_horizontal_speed := Vector2(velocity.x, velocity.z).length()
 
-		if is_aiming:
-			# В прицеле (как в Enshrouded): корпус смотрит по камере,
-			# а WASD двигает персонажа стрейфом, не разворачивая его.
-			target_yaw = camera_pivot.rotation.y + PI
-			model.rotation.y = lerp_angle(model.rotation.y, target_yaw, TURN_SMOOTH_AIM * delta)
-			var aim_vel := direction * target_speed
-			velocity.x = move_toward(velocity.x, aim_vel.x, ACCELERATION * delta)
-			velocity.z = move_toward(velocity.z, aim_vel.z, ACCELERATION * delta)
-		elif direction != Vector3.ZERO:
+		if direction != Vector3.ZERO:
 			target_yaw = atan2(direction.x, direction.z)
 
 			if current_horizontal_speed < 50.0:
@@ -158,7 +150,7 @@ func _physics_process(delta: float) -> void:
 					velocity.x = move_toward(velocity.x, 0.0, FRICTION * 1.5 * delta)
 					velocity.z = move_toward(velocity.z, 0.0, FRICTION * 1.5 * delta)
 
-				var turn_smooth := TURN_SMOOTH_RUN if running else TURN_SMOOTH_WALK
+				var turn_smooth := TURN_SMOOTH_AIM if is_aiming else (TURN_SMOOTH_RUN if running else TURN_SMOOTH_WALK)
 				model.rotation.y = lerp_angle(model.rotation.y, target_yaw, turn_smooth * delta)
 
 			var facing_dir := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))

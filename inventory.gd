@@ -49,6 +49,12 @@ var _hotbar_slots: Array[Panel] = []
 var _active_hotbar := 0
 var _inv_scroll: ScrollContainer
 
+# Состояние перетаскивания предмета по слотам инвентаря.
+var _drag_index := -1
+var _drag_item: Dictionary = {}
+var _drag_offset := Vector2.ZERO
+var _drag_icon: TextureRect
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -203,6 +209,14 @@ func _refresh_grid_slot(index: int) -> void:
 	else:
 		set_slot(index, icon, count)
 
+## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
+func _clear_grid_slot(index: int) -> void:
+	if index < 0 or index >= _slots.size():
+		return
+	clear_slot(index)
+	if index < _grid_items.size():
+		_grid_items[index] = {"id": &"", "count": 0}
+
 
 # ---------------------------------------------------------------------------
 # Ввод
@@ -232,6 +246,11 @@ func _input(event: InputEvent) -> void:
 				if _inv_scroll != null:
 					_inv_scroll.scroll_vertical += 60
 					get_viewport().set_input_as_handled()
+
+	# Переносим иконку перетаскивания за курсором.
+	if _is_open and event is InputEventMouseMotion and _drag_index >= 0:
+		_drag_icon.position = event.position - _drag_offset
+		get_viewport().set_input_as_handled()
 
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -281,6 +300,15 @@ func _build() -> void:
 
 	_root.resized.connect(_on_root_resized)
 	_place_windows()
+
+	# Иконка, которая следует за курсором при перетаскивании предмета.
+	_drag_icon = TextureRect.new()
+	_drag_icon.name = "DragIcon"
+	_drag_icon.visible = false
+	_drag_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_drag_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_root.add_child(_drag_icon)
 
 
 func _build_character_content(w: PanelWindow) -> void:
@@ -382,6 +410,7 @@ func _build_inventory_content(w: PanelWindow) -> void:
 
 	for i in GRID_COLUMNS * GRID_ROWS:
 		var slot := _make_slot(SLOT_SIZE)
+		slot.gui_input.connect(_on_slot_gui_input.bind(slot, i))
 		grid.add_child(slot)
 		_slots.append(slot)
 
@@ -636,6 +665,56 @@ func _on_slot_hover(slot: Panel, hovered: bool) -> void:
 		return
 	style.border_color = SLOT_BORDER_HOVER if hovered else SLOT_BORDER
 	slot.queue_redraw()
+
+## Начало / конец перетаскивания предмета из слота сетки.
+func _on_slot_gui_input(slot: Panel, index: int, event: InputEvent) -> void:
+	if not _is_open:
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+
+	# Нажали ЛКМ на слоте — начинаем перетаскивание, если там есть предмет.
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
+		var item := get_grid_item(index)
+		if item.get("id", &"") == &"" or int(item.get("count", 0)) <= 0:
+			return
+		_drag_index = index
+		_drag_item = item.duplicate()
+		_drag_offset = mb.position - slot.get_global_position()
+		_clear_grid_slot(index)
+		_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+		_drag_icon.custom_minimum_size = Vector2(52.0, 52.0)
+		_drag_icon.visible = true
+		get_viewport().set_input_as_handled()
+		return
+
+	# Отпустили ЛКМ — завершаем перетаскивание.
+	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
+		var target_index := -1
+		for i in _slots.size():
+			if _slots[i].has_point(mb.position - _slots[i].get_global_position()):
+				target_index = i
+				break
+
+		if target_index >= 0 and target_index != _drag_index:
+			# Меняем предметы местами.
+			var target_item := get_grid_item(target_index)
+			_grid_items[_drag_index] = target_item
+			_grid_items[target_index] = _drag_item.duplicate()
+			_refresh_grid_slot(_drag_index)
+			_refresh_grid_slot(target_index)
+		else:
+			# Возвращаем предмет на исходный слот.
+			_grid_items[_drag_index] = _drag_item.duplicate()
+			_refresh_grid_slot(_drag_index)
+
+		_drag_index = -1
+		_drag_item = {}
+		_drag_icon.visible = false
+		_drag_icon.texture = null
+		get_viewport().set_input_as_handled()
+		return
 
 
 func _box(bg: Color, border: Color, radius: int, border_width: int) -> StyleBoxFlat:
