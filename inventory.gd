@@ -261,35 +261,35 @@ func _input(event: InputEvent) -> void:
 	if _is_open and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
-			# Проверяем слоты сетки инвентаря
-			var grid_index := _find_slot_under_cursor(mb.global_position)
+			# Проверяем слоты сетки инвентаря (используем screen_position для консистентности с event.position).
+			var grid_index := _find_slot_under_cursor(mb.position)
 			if grid_index >= 0:
 				var item := get_grid_item(grid_index)
 				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
 					_drag_source = "inventory"
 					_drag_index = grid_index
 					_drag_item = item.duplicate()
-					_drag_offset = mb.global_position - _slots[grid_index].get_global_position()
+					_drag_offset = mb.position - _slots[grid_index].get_screen_position()
 					_clear_grid_slot(grid_index)
 					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
-					_drag_icon.position = _slots[grid_index].get_global_position()
+					_drag_icon.position = _slots[grid_index].get_screen_position()
 					_drag_icon.visible = true
 					get_viewport().set_input_as_handled()
 					return
 			# Проверяем слоты хотбара в окне инвентаря
-			var hotbar_index := _find_hotbar_slot_under_cursor(mb.global_position)
+			var hotbar_index := _find_hotbar_slot_under_cursor(mb.position)
 			if hotbar_index >= 0:
 				var item: Dictionary = _hotbar.get_item(hotbar_index)
 				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
 					_drag_source = "hotbar"
 					_drag_index = hotbar_index
 					_drag_item = item.duplicate()
-					_drag_offset = mb.global_position - _hotbar_slots[hotbar_index].get_global_position()
+					_drag_offset = mb.position - _hotbar_slots[hotbar_index].get_screen_position()
 					_hotbar.clear_item(hotbar_index)
 					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
-					_drag_icon.position = _hotbar_slots[hotbar_index].get_global_position()
+					_drag_icon.position = _hotbar_slots[hotbar_index].get_screen_position()
 					_drag_icon.visible = true
 					get_viewport().set_input_as_handled()
 					return
@@ -299,8 +299,8 @@ func _input(event: InputEvent) -> void:
 	if _is_open and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
-			var grid_target := _find_slot_under_cursor(mb.global_position)
-			var hotbar_target := _find_hotbar_slot_under_cursor(mb.global_position)
+			var grid_target := _find_slot_under_cursor(mb.position)
+			var hotbar_target := _find_hotbar_slot_under_cursor(mb.position)
 
 			if _drag_source == "inventory":
 				if hotbar_target >= 0:
@@ -601,9 +601,9 @@ func _on_hotbar_slot_gui_input(event: InputEvent, index: int) -> void:
 	if not (event is InputEventMouseButton):
 		return
 	var mb := event as InputEventMouseButton
-	if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 		_select_hotbar(index)
-		get_viewport().set_input_as_handled()
+		# Не блокируем событие — drag начинается в _input() через get_global_rect()
 
 func _select_hotbar(index: int) -> void:
 	if _hotbar != null and _hotbar.has_method("select"):
@@ -747,19 +747,21 @@ func _on_slot_gui_input(slot: HotbarSlot, index: int, event: InputEvent) -> void
 	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 		pass  # Drag обрабатывается в _input()
 
-## Находит индекс слота сетки под заданной глобальной позицией курсора.
-func _find_slot_under_cursor(global_pos: Vector2) -> int:
+## Находит индекс слота сетки под заданной позицией курсора (экранные координаты).
+func _find_slot_under_cursor(screen_pos: Vector2) -> int:
 	for i in _slots.size():
 		var slot: HotbarSlot = _slots[i] as HotbarSlot
-		if slot.get_global_rect().has_point(global_pos):
+		var rect := Rect2(slot.get_screen_position(), slot.size)
+		if rect.has_point(screen_pos):
 			return i
 	return -1
 
 ## Находит индекс слота хотбара в окне инвентаря под курсором.
-func _find_hotbar_slot_under_cursor(global_pos: Vector2) -> int:
+func _find_hotbar_slot_under_cursor(screen_pos: Vector2) -> int:
 	for i in _hotbar_slots.size():
 		var slot: HotbarSlot = _hotbar_slots[i] as HotbarSlot
-		if slot.get_global_rect().has_point(global_pos):
+		var rect := Rect2(slot.get_screen_position(), slot.size)
+		if rect.has_point(screen_pos):
 			return i
 	return -1
 
