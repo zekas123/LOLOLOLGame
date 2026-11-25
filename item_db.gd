@@ -13,7 +13,7 @@ extends RefCounted
 ##
 ## kind == "block" — блок, который можно поставить:
 ##   block_type  — тип вокселя из voxel_terrain.gd:
-##                 1 = GRASS, 2 = DIRT, 3 = STONE
+##                 1 = GRASS, 2 = DIRT, 3 = STONE, 4 = WOOD
 ##
 ## kind == "tool" — инструмент:
 ##   tool = {
@@ -36,21 +36,21 @@ const ITEMS := {
 	# --- Блоки (можно ставить) ---
 	&"earth": {
 		"name": "Земля",
-		"icon": preload("res://assets/items/earn.png"),
+		"icon": preload("res://assets/textures/earth.png"),
 		"kind": "block",
 		"block_type": 2, # DIRT
 	},
 	&"stone": {
 		"name": "Камень",
-		"icon": preload("res://assets/items/stone.png"),
+		"icon": preload("res://assets/textures/stone.png"),
 		"kind": "block",
 		"block_type": 3, # STONE
 	},
 	&"wood": {
 		"name": "Дерево",
-		"icon": preload("res://assets/items/wood.png"),
+		"icon": preload("res://assets/textures/wood.png"),
 		"kind": "block",
-		"block_type": 1, # GRASS
+		"block_type": 4, # WOOD
 	},
 
 	# --- Инструменты ---
