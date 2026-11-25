@@ -52,6 +52,7 @@ var _inv_scroll: ScrollContainer
 # Состояние перетаскивания предмета по слотам инвентаря.
 var _drag_index := -1
 var _drag_item: Dictionary = {}
+var _drag_source := ""          # "hotbar" | "inventory"
 var _drag_offset := Vector2.ZERO
 var _drag_icon: TextureRect
 
@@ -253,6 +254,92 @@ func _input(event: InputEvent) -> void:
 	if _is_open and event is InputEventMouseMotion and _drag_index >= 0:
 		_drag_icon.position = event.position - _drag_offset
 		get_viewport().set_input_as_handled()
+		return
+
+	# Начало перетаскивания при нажатии ЛКМ на слоте (проверяем все слоты
+	# через get_global_rect, чтобы не зависеть от того, какой слот получил событие).
+	if _is_open and event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
+			# Проверяем слоты сетки инвентаря
+			var grid_index := _find_slot_under_cursor(mb.global_position)
+			if grid_index >= 0:
+				var item := get_grid_item(grid_index)
+				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
+					_drag_source = "inventory"
+					_drag_index = grid_index
+					_drag_item = item.duplicate()
+					_drag_offset = mb.global_position - _slots[grid_index].get_global_position()
+					_clear_grid_slot(grid_index)
+					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
+					_drag_icon.position = _slots[grid_index].get_global_position()
+					_drag_icon.visible = true
+					get_viewport().set_input_as_handled()
+					return
+			# Проверяем слоты хотбара в окне инвентаря
+			var hotbar_index := _find_hotbar_slot_under_cursor(mb.global_position)
+			if hotbar_index >= 0:
+				var item: Dictionary = _hotbar.get_item(hotbar_index)
+				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
+					_drag_source = "hotbar"
+					_drag_index = hotbar_index
+					_drag_item = item.duplicate()
+					_drag_offset = mb.global_position - _hotbar_slots[hotbar_index].get_global_position()
+					_hotbar.clear_item(hotbar_index)
+					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
+					_drag_icon.position = _hotbar_slots[hotbar_index].get_global_position()
+					_drag_icon.visible = true
+					get_viewport().set_input_as_handled()
+					return
+
+	# Завершение перетаскивания при отпускании ЛКМ (обрабатываем здесь,
+	# т.к. нужно проверить все возможные целевые слоты через get_global_rect).
+	if _is_open and event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
+			var grid_target := _find_slot_under_cursor(mb.global_position)
+			var hotbar_target := _find_hotbar_slot_under_cursor(mb.global_position)
+
+			if _drag_source == "inventory":
+				if hotbar_target >= 0:
+					# Переносим предмет из сетки в слот хотбара.
+					_hotbar.set_item(hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+				elif grid_target >= 0 and grid_target != _drag_index:
+					# Меняем предметы местами в сетке.
+					var target_item := get_grid_item(grid_target)
+					_grid_items[_drag_index] = target_item
+					_grid_items[grid_target] = _drag_item.duplicate()
+					_refresh_grid_slot(_drag_index)
+					_refresh_grid_slot(grid_target)
+				else:
+					# Цель не найдена — возвращаем предмет на исходный слот сетки.
+					_grid_items[_drag_index] = _drag_item.duplicate()
+					_refresh_grid_slot(_drag_index)
+
+			elif _drag_source == "hotbar":
+				if grid_target >= 0:
+					# Переносим предмет из хотбара в слот сетки инвентаря.
+					_grid_items[grid_target] = _drag_item.duplicate()
+					_refresh_grid_slot(grid_target)
+				elif hotbar_target >= 0 and hotbar_target != _drag_index:
+					# Меняем местами два слота хотбара в окне инвентаря.
+					var hotbar_item: Dictionary = _hotbar.get_item(_drag_index)
+					var target_item: Dictionary = _hotbar.get_item(hotbar_target)
+					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
+					_hotbar.set_item(hotbar_target, StringName(hotbar_item.get("id", &"")), int(hotbar_item.get("count", 0)))
+				else:
+					# Цель не найдена — возвращаем предмет на исходный слот хотбара.
+					_hotbar.set_item(_drag_index, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+
+			_drag_index = -1
+			_drag_source = ""
+			_drag_item = {}
+			_drag_icon.visible = false
+			_drag_icon.texture = null
+			get_viewport().set_input_as_handled()
+			return
 
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -650,59 +737,29 @@ func _on_slot_hover(slot: Panel, hovered: bool) -> void:
 	style.border_color = SLOT_BORDER_HOVER if hovered else SLOT_BORDER
 	slot.queue_redraw()
 
-## Начало / конец перетаскивания предмета из слота сетки.
+## Нажатие на слот сетки — drag начинается в _input через get_global_rect.
 func _on_slot_gui_input(slot: HotbarSlot, index: int, event: InputEvent) -> void:
 	if not _is_open:
 		return
 	if not (event is InputEventMouseButton):
 		return
 	var mb := event as InputEventMouseButton
-
-	# Нажали ЛКМ на слоте — начинаем перетаскивание, если там есть предмет.
-	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
-		var item := get_grid_item(index)
-		if item.get("id", &"") == &"" or int(item.get("count", 0)) <= 0:
-			return
-		_drag_index = index
-		_drag_item = item.duplicate()
-		# Смещение курсора относительно иконки (глобальные координаты).
-		_drag_offset = mb.global_position - slot.get_global_position()
-		_clear_grid_slot(index)
-		_drag_icon.texture = ItemDB.icon(item.get("id", &""))
-		_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
-		_drag_icon.position = slot.get_global_position()
-		_drag_icon.visible = true
-		return
-
-	# Отпустили ЛКМ — завершаем перетаскивание.
-	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
-		var target_index := _find_slot_under_cursor(mb.global_position)
-
-		if target_index >= 0 and target_index != _drag_index:
-			# Меняем предметы местами.
-			var target_item := get_grid_item(target_index)
-			_grid_items[_drag_index] = target_item
-			_grid_items[target_index] = _drag_item.duplicate()
-			_refresh_grid_slot(_drag_index)
-			_refresh_grid_slot(target_index)
-		else:
-			# Возвращаем предмет на исходный слот.
-			_grid_items[_drag_index] = _drag_item.duplicate()
-			_refresh_grid_slot(_drag_index)
-
-		_drag_index = -1
-		_drag_item = {}
-		_drag_icon.visible = false
-		_drag_icon.texture = null
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+		pass  # Drag обрабатывается в _input()
 
 ## Находит индекс слота сетки под заданной глобальной позицией курсора.
 func _find_slot_under_cursor(global_pos: Vector2) -> int:
 	for i in _slots.size():
 		var slot: HotbarSlot = _slots[i] as HotbarSlot
-		var slot_pos := slot.get_global_position()
-		var slot_size := slot.size
-		var rect := Rect2(slot_pos, slot_size)
-		if rect.has_point(global_pos):
+		if slot.get_global_rect().has_point(global_pos):
+			return i
+	return -1
+
+## Находит индекс слота хотбара в окне инвентаря под курсором.
+func _find_hotbar_slot_under_cursor(global_pos: Vector2) -> int:
+	for i in _hotbar_slots.size():
+		var slot: HotbarSlot = _hotbar_slots[i] as HotbarSlot
+		if slot.get_global_rect().has_point(global_pos):
 			return i
 	return -1
 
