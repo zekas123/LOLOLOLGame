@@ -350,6 +350,9 @@ func _on_world_switch_pressed() -> void:
 	# Сохраняем инвентарь перед сменой сцены
 	save_inventory_to_file()
 
+	# Ждём 1 секунду, чтобы игрок успел увидеть экран загрузки
+	await get_tree().create_timer(1.0).timeout
+
 	# Меняем сцену (в новой сцене WorldRoot покажет loading снова и восстановит инв)
 	get_tree().change_scene_to_file(target_path)
 

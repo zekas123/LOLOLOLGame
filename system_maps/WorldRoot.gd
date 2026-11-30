@@ -14,8 +14,8 @@ func _ready() -> void:
 	if loading != null:
 		loading.show()
 	get_tree().paused = true
-	# Ждём один кадр, чтобы экран загрузки успел отрисоваться перед зависанием на генерацию.
-	await get_tree().process_frame
+	# Ждём 1 секунду, чтобы игрок увидел экран загрузки перед генерацией.
+	await get_tree().create_timer(1.0).timeout
 
 	# Ждём завершения генерации террейна.
 	if terrain != null:

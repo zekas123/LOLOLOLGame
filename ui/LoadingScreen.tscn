@@ -7,12 +7,12 @@ layer = 100
 anchors_preset = 15
 size_flags_horizontal = 3
 size_flags_vertical = 3
-color = Color(0.05, 0.05, 0.08, 0.9)
+color = Color(0.15, 0.15, 0.18, 0.95)
 
 [node name="Label" type="Label" parent="./Panel"]
 anchors_preset = 5
-text = "Загрузка мира..."
-custom_fonts/font_size = 28
+text = "Загрузка"
+custom_fonts/font_size = 36
 custom_colors/font_color = Color(1, 1, 1, 1)
 align = 2
 valign = 1
