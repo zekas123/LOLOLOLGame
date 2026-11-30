@@ -11,13 +11,17 @@ config_version=5
 [application]
 
 config/name="Новый игровой проект"
-run/main_scene="res://Main.tscn"
+run/main_scene="uid://cnp66x2e6knr3"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [display]
 
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/voxel_editor/plugin.cfg")
 
 [input]
 

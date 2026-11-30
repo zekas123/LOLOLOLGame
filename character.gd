@@ -3,7 +3,7 @@ extends CharacterBody3D
 # --- Движение и физика ---
 const WALK_SPEED := 340.0        # Скорость обычной ходьбы персонажа (юнитов в секунду)
 const RUN_SPEED := 680.0         # Скорость бега при зажатом Shift (юнитов в секунду)
-const JUMP_VELOCITY := 750.0    # Начальный импульс прыжка вверх
+const JUMP_VELOCITY := 820.0    # Начальный импульс прыжка вверх
 const GRAVITY := 2600.0          # Сила гравитации, тянущая персонажа вниз в воздухе
 const TURN_SMOOTH_WALK := 12.0   # Плавность дуги поворота при ходьбе
 const TURN_SMOOTH_RUN := 8.5     # При беге радиус разворота шире (инерция)
@@ -52,6 +52,19 @@ const GRASS := 1
 const DIRT := 2
 const STONE := 3
 const WOOD := 4
+
+# Сцены отдельных блоков (ставим как дерево — визуально в редакторе или из хотбара).
+# Индекс массива = block_type (1=GRASS, 2=DIRT, 3=STONE, 4=WOOD).
+const BlockScenes := [
+	null,                                                          # 0 = AIR (нельзя ставить)
+	preload("res://blocks/GrassBlock.tscn"),   # 1 = GRASS
+	preload("res://blocks/DirtBlock.tscn"),    # 2 = DIRT
+	preload("res://blocks/StoneBlock.tscn"),   # 3 = STONE
+	null,                                                          # 4 = WOOD (пока нет сцены)
+]
+
+# Размер одного блока (совпадает с voxel_size в voxel_terrain.gd).
+const BLOCK_SIZE := 100.0
 
 # Единый реестр предметов/инструментов.
 const ItemDB := preload("res://item_db.gd")
@@ -388,6 +401,7 @@ func _use_tool(tool_id: StringName) -> void:
 		_play_attack()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
+## Создаёт отдельную сцену Block (как дерево) вместо встройки в воксельный террейн.
 ## Возвращает true, если блок действительно появился (тогда предмет тратится).
 func try_place(block_type: int) -> bool:
 	if is_attacking or _is_ui_open():
@@ -397,7 +411,7 @@ func try_place(block_type: int) -> bool:
 	if not interaction_ray.is_colliding():
 		return false
 	var target = interaction_ray.get_collider()
-	if target == null or not target.is_in_group("voxel_terrain"):
+	if target == null:
 		return false
 
 	var hit_point: Vector3 = interaction_ray.get_collision_point()
@@ -406,9 +420,28 @@ func try_place(block_type: int) -> bool:
 	if (hit_point + hit_normal * 18.0).distance_to(global_position) < 170.0:
 		return false
 
+	# Вычисляем позицию блока: на грани поверхности, выровненную по сетке блоков.
+	var place_pos := hit_point + hit_normal * (BLOCK_SIZE * 0.5)
+	# Снап к сетке блоков.
+	place_pos = Vector3(
+		floori(place_pos.x / BLOCK_SIZE) * BLOCK_SIZE + BLOCK_SIZE * 0.5,
+		floori(place_pos.y / BLOCK_SIZE) * BLOCK_SIZE + BLOCK_SIZE * 0.5,
+		floori(place_pos.z / BLOCK_SIZE) * BLOCK_SIZE + BLOCK_SIZE * 0.5
+	)
+
 	_face_point(hit_point)
+	# Создаём отдельную сцену блока (как дерево) по типу блока.
+	var block_scene: PackedScene = BlockScenes[block_type]
+	if block_scene == null:
+		return false
+	var block := block_scene.instantiate() as StaticBody3D
+	# Кладём в корень сцены, а не в персонажа (иначе блок унаследует его
+	# масштаб 120 и станет в разы больше вокселя).
+	get_parent().add_child(block)
+	block.global_position = place_pos
+
 	# Постановка блока не проигрывает анимацию удара — строим без замаха.
-	return target.place_at(hit_point, hit_normal, block_type)
+	return true
 
 # ---------------------------------------------------------------------------
 # ЛКМ: универсальное действие — блок ставим, инструментом добываем

@@ -25,6 +25,7 @@ shape = SubResource("CharShape")
 transform = Transform3D(1, 0, 0, 0, 0.970296, 0.241922, 0, -0.241922, 0.970296, 1.1, 2.1, 6)
 current = true
 fov = 70.0
+far = 20000.0
 
 [node name="RayCast3D" type="RayCast3D" parent="CameraPivot/Camera3D" unique_id=2057694574]
 target_position = Vector3(0, 0, -15)

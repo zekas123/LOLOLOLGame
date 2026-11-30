@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 ## Разрушаемый воксельный террейн в low-poly стиле.
 ##
@@ -30,23 +31,37 @@ const EDGE_CORNERS := [
 # Холмы в мировых координатах (X, Z) относительно центра террейна.
 # height_cells — высота в вокселях поверх базовой поверхности.
 const HILLS := [
-	{"center": Vector2(-420.0, -420.0), "radius": 720.0, "height_cells": 13.0},
-	{"center": Vector2(620.0, 380.0), "radius": 320.0, "height_cells": 4.0},
+	{"center": Vector2(-3500.0, -2600.0), "radius": 4200.0, "height_cells": 9.0},
+	{"center": Vector2(4000.0, 1800.0), "radius": 3200.0, "height_cells": 7.0},
+	{"center": Vector2(800.0, -4600.0), "radius": 2600.0, "height_cells": 5.0},
 ]
 
 @export_group("Сетка")
-## Размер одного вокселя в юнитах мира. Персонаж в проекте ~240 юнитов высотой.
-@export var voxel_size: float = 36.0
-@export_range(8, 256) var world_size_x: int = 80
-@export_range(8, 256) var world_size_z: int = 80
-@export_range(4, 128) var world_height: int = 24
+## Размер одного вокселя в юнитах мира. Персонаж в проекте 240 юнитов высотой,
+## поэтому блок 100 — примерно по пояс (как в Minecraft).
+@export var voxel_size: float = 100.0
+@export_range(8, 512) var world_size_x: int = 192
+@export_range(8, 512) var world_size_z: int = 192
+@export_range(4, 256) var world_height: int = 80
 @export_range(4, 64) var chunk_size: int = 16
 
 @export_group("Генерация")
 @export var noise_seed: int = 1337
-@export var base_height_cells: int = 2
-@export var noise_amplitude_cells: float = 0.45
-@export var noise_frequency: float = 0.0012
+@export var base_height_cells: int = 3
+@export var noise_amplitude_cells: float = 3.5
+@export var noise_frequency: float = 0.0003
+
+@export_group("Горы")
+## Частота маски: где вообще будут горы (меньше = крупнее регионы).
+@export var mountain_mask_frequency: float = 0.00012
+## Порог маски: ниже — равнина, выше — горы. Больше = гор меньше.
+@export_range(-1.0, 1.0) var mountain_mask_threshold: float = 0.2
+## Максимальная высота гор в вокселях.
+@export var mountain_height_cells: float = 55.0
+## Частота хребтового шума: форма склонов и пиков.
+@export var mountain_frequency: float = 0.00022
+## Острота пиков: больше = острее.
+@export var mountain_roughness: float = 1.2
 
 @export_group("Разрушение")
 ## Радиус копа в вокселях. 1.2 убирает 7 блоков (центр + соседи по осям).
@@ -58,7 +73,17 @@ const HILLS := [
 @export var stone_color := Color(0.44, 0.44, 0.46)
 @export var wood_color := Color(0.55, 0.35, 0.20)
 
+@export_group("Редактор")
+## Кнопка в инспекторе: пересобрать террейн после изменения параметров выше.
+@export_tool_button("Перегенерировать террейн") var _regenerate_button = _build_all
+## Правки, сделанные кистью в редакторе. Сохраняются вместе со сценой.
+## Ключ — координата вокселя (Vector3i), значение — тип (0 = воздух).
+@export var edits: Dictionary = {}
+## Кнопка в инспекторе: стереть все правки и вернуть процедурный террейн.
+@export_tool_button("Очистить правки") var _clear_edits_button = clear_edits
+
 var _voxels := PackedByteArray()
+var _base_voxels := PackedByteArray()
 var _stride_y := 0
 var _stride_z := 0
 var _chunks: Dictionary = {}
@@ -66,6 +91,10 @@ var _chunk_script: Script = preload("res://voxel_chunk.gd")
 var _material: StandardMaterial3D
 
 func _ready() -> void:
+	_build_all()
+
+## Строит (или перестраивает) весь террейн. Работает и в игре, и в редакторе.
+func _build_all() -> void:
 	# Один материал для всего террейна — плоские вершинные цвета без текстур.
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
@@ -73,12 +102,25 @@ func _ready() -> void:
 	_material.roughness = 0.95
 	_material.metallic = 0.0
 
+	_clear_chunks()
 	var t0 := Time.get_ticks_msec()
 	_generate_world()
+	_apply_edits()
 	_create_chunks()
-	print("[VoxelTerrain] чанков: %d, вокселей: %d, генерация: %d мс" % [
-		_chunks.size(), _voxels.size(), Time.get_ticks_msec() - t0
-	])
+	# Деревья и прочие объекты с tree_snap.gd переезжают на новую высоту рельефа.
+	get_tree().call_group("terrain_snap", "_snap")
+	if not Engine.is_editor_hint():
+		print("[VoxelTerrain] чанков: %d, вокселей: %d, генерация: %d мс" % [
+			_chunks.size(), _voxels.size(), Time.get_ticks_msec() - t0
+		])
+
+## Убирает ранее созданные чанки, чтобы при пересборке не было дублей.
+func _clear_chunks() -> void:
+	for child in get_children():
+		if child.name.begins_with("Chunk_"):
+			remove_child(child)
+			child.free()
+	_chunks.clear()
 
 # ---------------------------------------------------------------------------
 # Генерация
@@ -93,22 +135,40 @@ func _generate_world() -> void:
 	_voxels = PackedByteArray()
 	_voxels.resize(_stride_z * dz)
 
-	var noise := FastNoiseLite.new()
-	noise.seed = noise_seed
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = noise_frequency
-	noise.fractal_octaves = 2
+	# Мягкие волны равнины.
+	var hills_noise := FastNoiseLite.new()
+	hills_noise.seed = noise_seed
+	hills_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	hills_noise.frequency = noise_frequency
+	hills_noise.fractal_octaves = 3
+
+	# Маска: в каких регионах мира вообще поднимаются горы.
+	var mask_noise := FastNoiseLite.new()
+	mask_noise.seed = noise_seed + 101
+	mask_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	mask_noise.frequency = mountain_mask_frequency
+	mask_noise.fractal_octaves = 2
+
+	# Хребтовый шум: форма склонов и пиков.
+	var ridge_noise := FastNoiseLite.new()
+	ridge_noise.seed = noise_seed + 202
+	ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ridge_noise.frequency = mountain_frequency
+	ridge_noise.fractal_octaves = 4
 
 	var half_x := world_size_x * 0.5
 	var half_z := world_size_z * 0.5
+	# Выше этой высоты верхний слой становится камнем (скалистые вершины).
+	var rocky_height := base_height_cells + 12
 
 	for z in world_size_z:
 		var wz := (z - half_z + 0.5) * voxel_size
 		for x in world_size_x:
 			var wx := (x - half_x + 0.5) * voxel_size
 			var h := float(base_height_cells)
-			h += noise.get_noise_2d(wx, wz) * noise_amplitude_cells
+			h += hills_noise.get_noise_2d(wx, wz) * noise_amplitude_cells
 
+			# Отдельные крупные холмы.
 			for hill in HILLS:
 				var d: float = Vector2(wx, wz).distance_to(hill.center)
 				if d < hill.radius:
@@ -116,14 +176,27 @@ func _generate_world() -> void:
 					t = t * t * (3.0 - 2.0 * t) # smoothstep — плавные склоны
 					h += hill.height_cells * t
 
+			# Горы: маска решает где, хребтовый шум — насколько высоко.
+			var mask: float = mask_noise.get_noise_2d(wx, wz)
+			var m := smoothstep(mountain_mask_threshold, mountain_mask_threshold + 0.3, mask)
+			if m > 0.0:
+				var ridge: float = 1.0 - absf(ridge_noise.get_noise_2d(wx, wz))
+				ridge = pow(ridge, mountain_roughness)
+				h += m * mountain_height_cells * ridge
+
 			var top := clampi(int(round(h)), 1, world_height - 1)
+			var rocky := top > rocky_height
 			for y in top:
 				var type := STONE
 				if y == top - 1:
-					type = GRASS
-				elif y >= top - 3:
+					type = STONE if rocky else GRASS
+				elif y >= top - 3 and not rocky:
 					type = DIRT
 				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = type
+
+	# Копия «чистого» процедурного мира: нужна для Undo/Redo кисти,
+	# чтобы вернуть воксель к исходному состоянию, не пересобирая всё.
+	_base_voxels = _voxels.duplicate()
 
 func _create_chunks() -> void:
 	var count_x := int(ceil(float(world_size_x) / chunk_size))
@@ -140,6 +213,189 @@ func _create_chunks() -> void:
 			add_child(chunk)
 			_chunks[Vector2i(cx, cz)] = chunk
 			chunk.rebuild()
+
+## Применяет сохранённые правки поверх процедурной генерации.
+func _apply_edits() -> void:
+	for key in edits:
+		var v: Vector3i = key
+		if not _in_bounds(v):
+			continue
+		var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+		_voxels[idx] = int(edits[key])
+
+## Стирает все правки и пересобирает процедурный террейн (кнопка в инспекторе).
+func clear_edits() -> void:
+	edits.clear()
+	_build_all()
+	if Engine.is_editor_hint():
+		var ei: Object = Engine.get_singleton("EditorInterface")
+		if ei != null and ei.has_method("mark_scene_as_unsaved"):
+			ei.mark_scene_as_unsaved()
+
+## Режимы кисти редактора.
+enum BrushMode { PLACE, REMOVE, FLATTEN, SMOOTH }
+
+## Восстанавливает снимок правок (для Undo/Redo кисти). Пересобирает только
+## затронутые чанки, поэтому работает быстро.
+func restore_edits(snapshot: Dictionary) -> void:
+	if _base_voxels.size() != _voxels.size():
+		edits = snapshot.duplicate()
+		_build_all()
+		return
+	var keys := {}
+	for k in edits:
+		keys[k] = true
+	for k in snapshot:
+		keys[k] = true
+	var dirty := {}
+	for k in keys:
+		var v: Vector3i = k
+		if not _in_bounds(v):
+			continue
+		var old_value = edits.get(k, null)
+		var new_value = snapshot.get(k, null)
+		if old_value == new_value:
+			continue
+		var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+		if new_value == null:
+			edits.erase(k)
+			_voxels[idx] = _base_voxels[idx]
+		else:
+			edits[k] = new_value
+			_voxels[idx] = int(new_value)
+		_mark_dirty(dirty, v)
+	_rebuild_dirty(dirty)
+
+## Кисть редактора: ставит или убирает ОДИН воксель и запоминает правку.
+## Вызывается из addons/voxel_editor/voxel_editor_plugin.gd.
+func editor_paint(world_point: Vector3, world_normal: Vector3, block_type: int, remove: bool) -> void:
+	var local_point := to_local(world_point)
+	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
+	var v: Vector3i
+	if remove:
+		v = _to_voxel(local_point - local_normal * voxel_size * 0.5)
+	else:
+		v = _to_voxel(local_point + local_normal * voxel_size * 0.5)
+	if not _in_bounds(v):
+		return
+	var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+	var new_type: int = AIR if remove else block_type
+	if _voxels[idx] == new_type:
+		return
+	_voxels[idx] = new_type
+	edits[v] = new_type
+	var dirty := {}
+	_mark_dirty(dirty, v)
+	_rebuild_dirty(dirty)
+
+## Кисть с радиусом и режимами (для редакторного плагина).
+## mode: 0 — ставить, 1 — убирать, 2 — выровнять по высоте клика,
+## 3 — сгладить. Возвращает true, если хоть один воксель изменился.
+func editor_paint_sphere(world_point: Vector3, world_normal: Vector3, block_type: int, mode: int, radius_voxels: float) -> bool:
+	var local_point := to_local(world_point)
+	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
+	var center := _to_voxel(local_point + local_normal * voxel_size * 0.5)
+	var r := maxf(radius_voxels, 0.5)
+	var dirty := {}
+
+	if mode == BrushMode.FLATTEN:
+		_flatten_area(center, r, block_type, dirty)
+	elif mode == BrushMode.SMOOTH:
+		_smooth_area(center, r, block_type, dirty)
+	else:
+		var new_type: int = AIR if mode == BrushMode.REMOVE else block_type
+		var ri := int(ceil(r))
+		var r2 := r * r
+		for dy in range(-ri, ri + 1):
+			for dz in range(-ri, ri + 1):
+				for dx in range(-ri, ri + 1):
+					if dx * dx + dy * dy + dz * dz > r2:
+						continue
+					_set_edit(center + Vector3i(dx, dy, dz), new_type, dirty)
+
+	_rebuild_dirty(dirty)
+	return not dirty.is_empty()
+
+## Выравнивает колонки в круге под высоту центра клика.
+func _flatten_area(center: Vector3i, radius: float, block_type: int, dirty: Dictionary) -> void:
+	var ri := int(ceil(radius))
+	var r2 := radius * radius
+	for dz in range(-ri, ri + 1):
+		for dx in range(-ri, ri + 1):
+			if dx * dx + dz * dz > r2:
+				continue
+			var x := center.x + dx
+			var z := center.z + dz
+			if x < 0 or x >= world_size_x or z < 0 or z >= world_size_z:
+				continue
+			_set_column_top(x, z, center.y, block_type, dirty)
+
+## Сглаживает рельеф: подтягивает все колонки круга к средней высоте.
+func _smooth_area(center: Vector3i, radius: float, block_type: int, dirty: Dictionary) -> void:
+	var ri := int(ceil(radius))
+	var r2 := radius * radius
+	var sum := 0
+	var count := 0
+	for dz in range(-ri, ri + 1):
+		for dx in range(-ri, ri + 1):
+			if dx * dx + dz * dz > r2:
+				continue
+			var x := center.x + dx
+			var z := center.z + dz
+			if x < 0 or x >= world_size_x or z < 0 or z >= world_size_z:
+				continue
+			var top := _top_y(x, z)
+			if top >= 0:
+				sum += top
+				count += 1
+	if count == 0:
+		return
+	var avg := int(round(float(sum) / float(count)))
+	for dz in range(-ri, ri + 1):
+		for dx in range(-ri, ri + 1):
+			if dx * dx + dz * dz > r2:
+				continue
+			var x := center.x + dx
+			var z := center.z + dz
+			if x < 0 or x >= world_size_x or z < 0 or z >= world_size_z:
+				continue
+			_set_column_top(x, z, avg, block_type, dirty)
+
+## Поднимает/опускает колонку до нужной высоты (target — индекс верхнего вокселя).
+func _set_column_top(x: int, z: int, target: int, block_type: int, dirty: Dictionary) -> void:
+	target = clampi(target, 0, world_height - 1)
+	var cur := _top_y(x, z)
+	if cur < target:
+		for y in range(cur + 1, target + 1):
+			var t := block_type
+			if y < target:
+				t = DIRT if y >= target - 3 else STONE
+			_set_edit(Vector3i(x, y, z), t, dirty)
+	elif cur > target:
+		for y in range(target + 1, cur + 1):
+			_set_edit(Vector3i(x, y, z), AIR, dirty)
+	elif cur >= 0:
+		# Высота та же — просто перекрашиваем верхний слой.
+		_set_edit(Vector3i(x, cur, z), block_type, dirty)
+
+## Верхний твёрдый воксель колонки или -1, если колонка пустая.
+func _top_y(x: int, z: int) -> int:
+	for y in range(world_height - 1, -1, -1):
+		var idx := (x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)
+		if _voxels[idx] != AIR:
+			return y
+	return -1
+
+## Меняет один воксель и запоминает правку (для кисти редактора).
+func _set_edit(v: Vector3i, type: int, dirty: Dictionary) -> void:
+	if not _in_bounds(v):
+		return
+	var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+	if _voxels[idx] == type:
+		return
+	_voxels[idx] = type
+	edits[v] = type
+	_mark_dirty(dirty, v)
 
 # ---------------------------------------------------------------------------
 # Low-poly поверхность (Surface Nets)
@@ -461,6 +717,37 @@ func is_solid_world(world_point: Vector3) -> bool:
 	if not _in_bounds(v):
 		return false
 	return _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)] != AIR
+
+## Запасной луч по сетке вокселей для редакторной кисти.
+## Нужен, если физический луч в редакторе не отвечает. Возвращает
+## {point: Vector3, normal: Vector3} в мировых координатах или {}.
+func raycast_voxels(world_from: Vector3, world_dir: Vector3, max_dist: float = 20000.0) -> Dictionary:
+	var local_from := to_local(world_from)
+	var local_dir := (global_transform.basis.inverse() * world_dir).normalized()
+	var step := voxel_size * 0.25
+	var prev := local_from
+	var t := 0.0
+	while t < max_dist:
+		t += step
+		var p := local_from + local_dir * t
+		var v := _to_voxel(p)
+		if _in_bounds(v):
+			var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+			if _voxels[idx] != AIR:
+				var pv := _to_voxel(prev)
+				var n := -local_dir
+				if v.x != pv.x:
+					n = Vector3(signi(v.x - pv.x), 0, 0)
+				elif v.y != pv.y:
+					n = Vector3(0, signi(v.y - pv.y), 0)
+				elif v.z != pv.z:
+					n = Vector3(0, 0, signi(v.z - pv.z))
+				return {
+					"point": global_transform * p,
+					"normal": (global_transform.basis * n).normalized(),
+				}
+		prev = p
+	return {}
 
 # ---------------------------------------------------------------------------
 # Внутренние утилиты

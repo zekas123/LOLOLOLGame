@@ -1,0 +1,27 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://blocks/block.gd" id="1_block"]
+
+[sub_resource type="CubeMesh" id="1_cubemesh"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxShape3D" id="1_boxshape"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="StandardMaterial3D" id="1_material"]
+albedo_color = Color(0.44, 0.44, 0.46, 1)
+vertex_color_use_as_albedo = false
+
+[node name="StoneBlock" type="StaticBody3D"]
+script = ExtResource("1_block")
+block_type = 3
+item_drop = "&"stone""
+collision_layer = 1
+collision_mask = 1
+
+[node name="MeshInstance" type="MeshInstance3D" parent="."]
+mesh = SubResource("1_cubemesh")
+material_override = SubResource("1_material")
+
+[node name="CollisionShape" type="CollisionShape3D" parent="."]
+shape = SubResource("1_boxshape")
