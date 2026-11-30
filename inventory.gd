@@ -347,16 +347,14 @@ func _input(event: InputEvent) -> void:
 					_refresh_grid_slot(grid_target)
 				elif hotbar_target >= 0 and hotbar_target != _drag_index:
 					# Меняем местами два слота хотбара в окне инвентаря.
-					var hotbar_item: Dictionary = _hotbar.get_item(_drag_index)
 					var target_item: Dictionary = _hotbar.get_item(hotbar_target)
 					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-					_hotbar.set_item(hotbar_target, StringName(hotbar_item.get("id", &"")), int(hotbar_item.get("count", 0)))
+					_hotbar.set_item(hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
 				elif hud_hotbar_target >= 0 and hud_hotbar_target != _drag_index:
 					# Меняем местами два слота HUD-хотбара.
-					var hotbar_item: Dictionary = _hotbar.get_item(_drag_index)
 					var target_item: Dictionary = _hotbar.get_item(hud_hotbar_target)
 					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-					_hotbar.set_item(hud_hotbar_target, StringName(hotbar_item.get("id", &"")), int(hotbar_item.get("count", 0)))
+					_hotbar.set_item(hud_hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
 				else:
 					# Цель не найдена — возвращаем предмет на исходный слот хотбара.
 					_hotbar.set_item(_drag_index, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
