@@ -194,6 +194,11 @@ func _input(event: InputEvent) -> void:
 		KEY_3: index = 2
 		KEY_4: index = 3
 		KEY_5: index = 4
+		KEY_M:
+			# Клавиша M — переключение мира (работает даже при захваченной мыши).
+			_on_world_switch_pressed()
+			get_viewport().set_input_as_handled()
+			return
 	if index < 0:
 		return
 	# Пока открыт инвентарь, цифры принадлежат интерфейсу (поле поиска).
@@ -210,6 +215,65 @@ func _inventory_open() -> bool:
 	return inventory != null and inventory.is_open()
 
 
+## Находит узел по имени на заданной сцене (рекурсивно).
+func _find_node_by_name(node: Node, name: String) -> Node:
+	if node == null:
+		return null
+	if node.name == name:
+		return node
+	for child in node.get_children():
+		var found := _find_node_by_name(child, name)
+		if found != null:
+			return found
+	return null
+
+## Сохраняет хотбар и инвентарь в user://inventory_save.json (перед сменой мира).
+func save_inventory_to_file() -> void:
+	var hotbar_data := []
+	for i in SLOT_COUNT:
+		var item := _items[i]
+		hotbar_data.append({"id": String(item.id), "count": item.count})
+
+	var inv_data := []
+	var inv_node := _find_node_by_name(get_tree().current_scene, "Inventory")
+	if inv_node != null and inv_node.has_method("get_save_data"):
+		inv_data = inv_node.get_save_data()
+
+	var data := {"hotbar": hotbar_data, "inventory": inv_data}
+	var file = FileAccess.open("user://inventory_save.json", FileAccess.WRITE)
+	file.store_line(JSON.stringify(data))
+	file.close()
+	print("[Inv] сохранено в user://inventory_save.json")
+
+## Загружает хотбар и инвентарь из user://inventory_save.json (после смены мира).
+func load_inventory_from_save() -> void:
+	var file = FileAccess.open("user://inventory_save.json", FileAccess.READ)
+	if file == null:
+		return
+	var json_str = file.get_line()
+	file.close()
+	var parsed = JSON.parse_string(json_str)
+	if parsed == null or not parsed is Dictionary:
+		return
+	var data = parsed
+
+	var hotbar_data = data.get("hotbar", [])
+	if hotbar_data is Array:
+		for i in SLOT_COUNT:
+			if i < hotbar_data.size():
+				var item = hotbar_data[i]
+				var id = StringName(item.get("id", &""))
+				var count = int(item.get("count", 0))
+				if id != &"" and count > 0:
+					set_item(i, id, count)
+
+	var inv_data = data.get("inventory", [])
+	if inv_data is Array:
+		var inv_node := _find_node_by_name(get_tree().current_scene, "Inventory")
+		if inv_node != null and inv_node.has_method("load_save_data"):
+			inv_node.load_save_data(inv_data)
+
+
 # ---------------------------------------------------------------------------
 # HUD
 # ---------------------------------------------------------------------------
@@ -218,7 +282,7 @@ func _build_hud() -> void:
 	_hud_root = Control.new()
 	_hud_root.name = "HotbarHUD"
 	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_hud_root)
 
 	_column = VBoxContainer.new()
@@ -236,10 +300,77 @@ func _build_hud() -> void:
 		_column.add_child(slot)
 		_slots.append(slot)
 
+	# Кнопка быстрого переключения мира (start ↔ mining) — для тестирования.
+	_world_button = Button.new()
+	_world_button.name = "WorldPresetButton"
+	_world_button.text = "Мир: START"
+	_world_button.size = Vector2(140, 36)
+	_world_button.position = Vector2(20.0, 20.0)
+	_world_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_world_button.pressed.connect(_on_world_switch_pressed)
+	_hud_root.add_child(_world_button)
+
+	# Определяем индекс текущей сцены по пути.
+	var current_path := get_tree().current_scene.scene_file_path
+	for i in _world_scenes.size():
+		if current_path == _world_scenes[i]:
+			_world_scene_index = i
+			break
+	_update_world_button_text()
+
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(_layout)
 	_layout.call_deferred()
+
+## Путь к scènes миров (для переключения между start.tscn и mining.tscn).
+var _world_scenes := ["res://system_maps/start.tscn", "res://system_maps/mining.tscn"]
+var _world_scene_index := 0
+var _world_button: Button
+
+## Переключает сцену мира (start ↔ mining) с загрузочным экраном и паузой.
+func _on_world_switch_pressed() -> void:
+	var current_scene := get_tree().current_scene
+	var current_path := current_scene.scene_file_path
+	if current_path == "":
+		current_path = "res://system_maps/start.tscn"
+
+	# Определяем целевую сцену (следующую по кругу)
+	var target_index := (_world_scene_index + 1) % _world_scenes.size()
+	var target_path: String = _world_scenes[target_index]
+	print("[World] переключение сцены: ", current_path, " → ", target_path)
+
+	# Показываем загрузочный экран в текущей сцене и ставим паузу
+	var loading := _find_loading_screen(current_scene)
+	if loading != null:
+		loading.show()
+	get_tree().paused = true
+	await get_tree().process_frame  # ждём отрисовку loading экрана
+
+	# Сохраняем инвентарь перед сменой сцены
+	save_inventory_to_file()
+
+	# Меняем сцену (в новой сцене WorldRoot покажет loading снова и восстановит инв)
+	get_tree().change_scene_to_file(target_path)
+
+## Находит узел LoadingScreen на заданной сцене.
+func _find_loading_screen(scene: Node) -> Node:
+	if scene == null:
+		return null
+	if scene.name == "LoadingScreen":
+		return scene
+	for child in scene.get_children():
+		var found := _find_loading_screen(child)
+		if found != null:
+			return found
+	return null
+
+## Обновляет текст кнопки под текущую сцену.
+func _update_world_button_text() -> void:
+	if _world_button == null:
+		return
+	var name := "START" if _world_scene_index == 0 else "MINING"
+	_world_button.text = "Мир: " + name
 
 
 func _layout() -> void:

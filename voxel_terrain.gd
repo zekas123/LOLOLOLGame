@@ -13,6 +13,9 @@ extends Node3D
 ## Типы вокселей: 0 — воздух, 1 — трава, 2 — земля, 3 — камень, 4 — дерево,
 ## 5..11 — руды (уголь, железо, золото, алмаз, рубин, изумруд, серебро).
 
+## Излучается, когда террейн полностью сгенерирован и все чанки построены.
+signal build_done
+
 const AIR := 0
 const GRASS := 1
 const DIRT := 2
@@ -108,6 +111,94 @@ const HILLS := [
 @export var ore_veins_emerald: int = 80
 @export var ore_veins_diamond: int = 55
 
+## Пресеты миров — чтобы не править каждый параметр вручную.
+## Обычный — холмы и горы как сейчас.
+## Плоский — суперплоский мир (ровная трава, без гор).
+## Шахта — тонкий слой земли под землёй, много руд близко к поверхности.
+## Горы — почти вся поверхность — высокие горы.
+enum WorldPreset { NORMAL, FLAT, MINING, MOUNTAINS }
+const WORLD_PRESET_NAMES := ["Обычный", "Плоский", "Шахта", "Горы"]
+
+@export_group("Пресеты миров")
+@export var world_preset: WorldPreset = WorldPreset.NORMAL
+## Кнопка в инспекторе: применить выбранный пресет и перегенерировать террейн.
+@export_tool_button("Применить пресет мира") var _apply_preset_button = _apply_world_preset
+
+## Настраивает все параметры под выбранный пресет. Можно менять в инспекторе
+## и нажимать кнопку — не нужно править project.godot и переключать сцены.
+func _apply_world_preset() -> void:
+	print("[Terrain] _apply_world_preset called, world_preset=", world_preset)
+	match world_preset:
+		WorldPreset.NORMAL:
+			flat_world = false
+			flat_height_cells = 16
+			noise_seed = 1337
+			base_height_cells = 3
+			noise_amplitude_cells = 3.5
+			mountain_mask_frequency = 0.00012
+			mountain_mask_threshold = 0.2
+			mountain_height_cells = 55.0
+			mountain_frequency = 0.00022
+			mountain_roughness = 1.2
+			ore_veins_coal = 320
+			ore_veins_iron = 260
+			ore_veins_silver = 130
+			ore_veins_gold = 120
+			ore_veins_ruby = 90
+			ore_veins_emerald = 80
+			ore_veins_diamond = 55
+		WorldPreset.FLAT:
+			flat_world = true
+			flat_height_cells = 16
+			noise_seed = 1337
+			base_height_cells = 3
+			noise_amplitude_cells = 0.0
+			mountain_mask_frequency = 0.00012
+			mountain_mask_threshold = 1.0
+			mountain_height_cells = 0.0
+			ore_veins_coal = 160
+			ore_veins_iron = 130
+			ore_veins_silver = 65
+			ore_veins_gold = 60
+			ore_veins_ruby = 45
+			ore_veins_emerald = 40
+			ore_veins_diamond = 28
+		WorldPreset.MINING:
+			flat_world = true
+			flat_height_cells = 8
+			noise_seed = 777
+			base_height_cells = 2
+			noise_amplitude_cells = 0.0
+			mountain_mask_frequency = 0.00012
+			mountain_mask_threshold = 1.0
+			mountain_height_cells = 0.0
+			# Руды близко к поверхности и очень много.
+			ore_veins_coal = 800
+			ore_veins_iron = 600
+			ore_veins_silver = 300
+			ore_veins_gold = 250
+			ore_veins_ruby = 150
+			ore_veins_emerald = 120
+			ore_veins_diamond = 80
+		WorldPreset.MOUNTAINS:
+			flat_world = false
+			flat_height_cells = 16
+			noise_seed = 4242
+			base_height_cells = 5
+			noise_amplitude_cells = 6.0
+			mountain_mask_frequency = 0.00008
+			mountain_mask_threshold = -0.1
+			mountain_height_cells = 70.0
+			mountain_frequency = 0.00018
+			mountain_roughness = 1.4
+			ore_veins_coal = 200
+			ore_veins_iron = 180
+			ore_veins_silver = 100
+			ore_veins_gold = 80
+			ore_veins_ruby = 60
+			ore_veins_emerald = 50
+			ore_veins_diamond = 30
+
 @export_group("Редактор")
 ## Кнопка в инспекторе: пересобрать террейн после изменения параметров выше.
 @export_tool_button("Перегенерировать террейн") var _regenerate_button = _build_all
@@ -119,6 +210,8 @@ const HILLS := [
 
 var _voxels := PackedByteArray()
 var _base_voxels := PackedByteArray()
+## Флаг: террейн полностью сгенерирован (чтобы корень сцены знал, когда скрыть загрузку).
+var _build_completed := false
 var _stride_y := 0
 var _stride_z := 0
 var _chunks: Dictionary = {}
@@ -126,7 +219,9 @@ var _chunk_script: Script = preload("res://voxel_chunk.gd")
 var _material: StandardMaterial3D
 
 func _ready() -> void:
-	_build_all()
+	# Откладываем генерацию на следующий кадр, чтобы WorldRoot успел
+	# показать экран загрузки перед подъезжанием зависания на генерацию.
+	call_deferred("_build_all")
 
 ## Строит (или перестраивает) весь террейн. Работает и в игре, и в редакторе.
 func _build_all() -> void:
@@ -148,6 +243,12 @@ func _build_all() -> void:
 		print("[VoxelTerrain] чанков: %d, вокселей: %d, генерация: %d мс" % [
 			_chunks.size(), _voxels.size(), Time.get_ticks_msec() - t0
 		])
+	build_done.emit()
+	_build_completed = true
+
+## Возвращает true, если террейн уже полностью сгенерирован (чанки построены).
+func is_build_completed() -> bool:
+	return _build_completed
 
 ## Убирает ранее созданные чанки, чтобы при пересборке не было дублей.
 func _clear_chunks() -> void:

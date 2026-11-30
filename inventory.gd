@@ -211,6 +211,28 @@ func _refresh_grid_slot(index: int) -> void:
 	else:
 		slot.set_item(icon, count)
 
+## Сохранить содержимое сетки инвентаря в массив (для сохранения между мирами).
+func get_save_data() -> Array:
+	var data := []
+	for i in _grid_items.size():
+		var item := _grid_items[i]
+		data.append({"id": String(item.get("id", &"")), "count": int(item.get("count", 0))})
+	return data
+
+## Загрузить содержимое сетки инвентаря из массива (после смены мира).
+func load_save_data(data: Array) -> void:
+	if data == null or not data is Array:
+		return
+	_ensure_grid_items()
+	for i in _grid_items.size():
+		if i < data.size():
+			var item = data[i]
+			var id = StringName(item.get("id", &""))
+			var count = int(item.get("count", 0))
+			if id != &"" and count > 0:
+				_grid_items[i] = {"id": id, "count": count}
+				_refresh_grid_slot(i)
+
 ## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
 func _clear_grid_slot(index: int) -> void:
 	if index < 0 or index >= _slots.size():
@@ -322,12 +344,21 @@ func _input(event: InputEvent) -> void:
 			var hud_hotbar_target: int = _hotbar.find_slot_under_cursor(mb.position)
 
 			if _drag_source == "inventory":
+				var drag_id := StringName(_drag_item.get("id", &""))
+				var drag_count := int(_drag_item.get("count", 0))
 				if hotbar_target >= 0:
-					# Переносим предмет из сетки в слот хотбара.
-					_hotbar.set_item(hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+					# Обмен между сеткой и хотбаром: предмет из сетки уходит в хотбар,
+					# а из хотбара — обратно в сетку (ничего не пропадает).
+					var target: Dictionary = _hotbar.get_item(hotbar_target)
+					_hotbar.set_item(hotbar_target, drag_id, drag_count)
+					_grid_items[_drag_index] = target
+					_refresh_grid_slot(_drag_index)
 				elif hud_hotbar_target >= 0:
-					# Переносим предмет из сетки в слот HUD-хотбара.
-					_hotbar.set_item(hud_hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+					# Обмен между сеткой и HUD-хотбаром.
+					var target: Dictionary = _hotbar.get_item(hud_hotbar_target)
+					_hotbar.set_item(hud_hotbar_target, drag_id, drag_count)
+					_grid_items[_drag_index] = target
+					_refresh_grid_slot(_drag_index)
 				elif grid_target >= 0 and grid_target != _drag_index:
 					# Меняем предметы местами в сетке.
 					var target_item := get_grid_item(grid_target)
@@ -341,23 +372,28 @@ func _input(event: InputEvent) -> void:
 					_refresh_grid_slot(_drag_index)
 
 			elif _drag_source == "hotbar":
+				var drag_id := StringName(_drag_item.get("id", &""))
+				var drag_count := int(_drag_item.get("count", 0))
 				if grid_target >= 0:
-					# Переносим предмет из хотбара в слот сетки инвентаря.
+					# Обмен между хотбаром и сеткой: предмет из хотбара уходит в сетку,
+					# а из сетки — обратно в хотбар (ничего не пропадает).
+					var target: Dictionary = get_grid_item(grid_target)
 					_grid_items[grid_target] = _drag_item.duplicate()
 					_refresh_grid_slot(grid_target)
+					_hotbar.set_item(_drag_index, StringName(target.get("id", &"")), int(target.get("count", 0)))
 				elif hotbar_target >= 0 and hotbar_target != _drag_index:
 					# Меняем местами два слота хотбара в окне инвентаря.
 					var target_item: Dictionary = _hotbar.get_item(hotbar_target)
 					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-					_hotbar.set_item(hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+					_hotbar.set_item(hotbar_target, drag_id, drag_count)
 				elif hud_hotbar_target >= 0 and hud_hotbar_target != _drag_index:
 					# Меняем местами два слота HUD-хотбара.
 					var target_item: Dictionary = _hotbar.get_item(hud_hotbar_target)
 					_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-					_hotbar.set_item(hud_hotbar_target, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+					_hotbar.set_item(hud_hotbar_target, drag_id, drag_count)
 				else:
 					# Цель не найдена — возвращаем предмет на исходный слот хотбара.
-					_hotbar.set_item(_drag_index, StringName(_drag_item.get("id", &"")), int(_drag_item.get("count", 0)))
+					_hotbar.set_item(_drag_index, drag_id, drag_count)
 
 			_drag_index = -1
 			_drag_source = ""

@@ -333,6 +333,15 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not _is_ui_open():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+	# Alt — временно освобождает мышь для кликов по кнопкам интерфейса.
+	if event is InputEventKey:
+		if event.keycode == KEY_ALT:
+			if event.pressed:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			else:
+				if not _is_ui_open():
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
 func _update_animation(running: bool) -> void:
 	if is_attacking:
 		return
