@@ -9,12 +9,26 @@ extends Node3D
 ##
 ## Каждая колонка 16x16 вокселей — отдельный чанк (StaticBody3D с ArrayMesh
 ## и ConcavePolygonShape3D). При копании перестраиваются только затронутые чанки.
+##
+## Типы вокселей: 0 — воздух, 1 — трава, 2 — земля, 3 — камень, 4 — дерево,
+## 5..11 — руды (уголь, железо, золото, алмаз, рубин, изумруд, серебро).
 
 const AIR := 0
 const GRASS := 1
 const DIRT := 2
 const STONE := 3
 const WOOD := 4
+# Руды. Живут только внутри камня, добываются киркой.
+const COAL := 5
+const IRON := 6
+const GOLD := 7
+const DIAMOND := 8
+const RUBY := 9
+const EMERALD := 10
+const SILVER := 11
+
+## Все типы руд — удобно для проверок и настроек инструментов.
+const ORE_TYPES := [COAL, IRON, GOLD, DIAMOND, RUBY, EMERALD, SILVER]
 
 # 8 углов ячейки Surface Nets (в воксельных единицах).
 const CORNER_POS := [
@@ -50,6 +64,10 @@ const HILLS := [
 @export var base_height_cells: int = 3
 @export var noise_amplitude_cells: float = 3.5
 @export var noise_frequency: float = 0.0003
+## Плоский мир как «суперплоский» в Minecraft: ровная трава без холмов и гор.
+@export var flat_world: bool = false
+## Высота плоского мира в вокселях (верхний слой — трава).
+@export_range(2, 64) var flat_height_cells: int = 16
 
 @export_group("Горы")
 ## Частота маски: где вообще будут горы (меньше = крупнее регионы).
@@ -72,6 +90,23 @@ const HILLS := [
 @export var dirt_color := Color(0.36, 0.24, 0.14)
 @export var stone_color := Color(0.44, 0.44, 0.46)
 @export var wood_color := Color(0.55, 0.35, 0.20)
+@export var coal_color := Color(0.14, 0.14, 0.17)
+@export var iron_color := Color(0.78, 0.55, 0.33)
+@export var gold_color := Color(0.96, 0.78, 0.18)
+@export var diamond_color := Color(0.35, 0.86, 0.96)
+@export var ruby_color := Color(0.86, 0.14, 0.20)
+@export var emerald_color := Color(0.18, 0.86, 0.44)
+@export var silver_color := Color(0.86, 0.88, 0.92)
+
+@export_group("Руды")
+## Сколько жил каждого типа пытаться разместить в мире.
+@export var ore_veins_coal: int = 320
+@export var ore_veins_iron: int = 260
+@export var ore_veins_silver: int = 130
+@export var ore_veins_gold: int = 120
+@export var ore_veins_ruby: int = 90
+@export var ore_veins_emerald: int = 80
+@export var ore_veins_diamond: int = 55
 
 @export_group("Редактор")
 ## Кнопка в инспекторе: пересобрать террейн после изменения параметров выше.
@@ -166,26 +201,29 @@ func _generate_world() -> void:
 		for x in world_size_x:
 			var wx := (x - half_x + 0.5) * voxel_size
 			var h := float(base_height_cells)
-			h += hills_noise.get_noise_2d(wx, wz) * noise_amplitude_cells
+			if flat_world:
+				h = float(flat_height_cells)
+			else:
+				h += hills_noise.get_noise_2d(wx, wz) * noise_amplitude_cells
 
-			# Отдельные крупные холмы.
-			for hill in HILLS:
-				var d: float = Vector2(wx, wz).distance_to(hill.center)
-				if d < hill.radius:
-					var t: float = 1.0 - d / hill.radius
-					t = t * t * (3.0 - 2.0 * t) # smoothstep — плавные склоны
-					h += hill.height_cells * t
+				# Отдельные крупные холмы.
+				for hill in HILLS:
+					var d: float = Vector2(wx, wz).distance_to(hill.center)
+					if d < hill.radius:
+						var t: float = 1.0 - d / hill.radius
+						t = t * t * (3.0 - 2.0 * t) # smoothstep — плавные склоны
+						h += hill.height_cells * t
 
-			# Горы: маска решает где, хребтовый шум — насколько высоко.
-			var mask: float = mask_noise.get_noise_2d(wx, wz)
-			var m := smoothstep(mountain_mask_threshold, mountain_mask_threshold + 0.3, mask)
-			if m > 0.0:
-				var ridge: float = 1.0 - absf(ridge_noise.get_noise_2d(wx, wz))
-				ridge = pow(ridge, mountain_roughness)
-				h += m * mountain_height_cells * ridge
+				# Горы: маска решает где, хребтовый шум — насколько высоко.
+				var mask: float = mask_noise.get_noise_2d(wx, wz)
+				var m := smoothstep(mountain_mask_threshold, mountain_mask_threshold + 0.3, mask)
+				if m > 0.0:
+					var ridge: float = 1.0 - absf(ridge_noise.get_noise_2d(wx, wz))
+					ridge = pow(ridge, mountain_roughness)
+					h += m * mountain_height_cells * ridge
 
 			var top := clampi(int(round(h)), 1, world_height - 1)
-			var rocky := top > rocky_height
+			var rocky := not flat_world and top > rocky_height
 			for y in top:
 				var type := STONE
 				if y == top - 1:
@@ -194,9 +232,73 @@ func _generate_world() -> void:
 					type = DIRT
 				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = type
 
+	# Руды: жилы внутри камня, глубина отсчитывается от поверхности колонки.
+	_generate_ores()
+
 	# Копия «чистого» процедурного мира: нужна для Undo/Redo кисти,
 	# чтобы вернуть воксель к исходному состоянию, не пересобирая всё.
 	_base_voxels = _voxels.duplicate()
+
+## Размещает жилы руд в камне. Глубина считается от поверхности колонки:
+## уголь ближе к траве, алмаз — глубоко (в основном в горах).
+func _generate_ores() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = noise_seed
+	for def in _ore_defs():
+		var type: int = def["type"]
+		var count: int = def["count"]
+		var depth_min: int = def["depth_min"]
+		var depth_max: int = def["depth_max"]
+		var radius: float = def["radius"]
+		for i in count:
+			var x := rng.randi_range(0, world_size_x - 1)
+			var z := rng.randi_range(0, world_size_z - 1)
+			var top := _column_top(x, z)
+			if top < 4:
+				continue # в этой колонке ещё нет камня
+			var depth := rng.randi_range(depth_min, depth_max)
+			var cy := top - depth
+			if cy < 0:
+				continue
+			# Немного растягиваем жилу по вертикали — так она читается как жила.
+			var ry := radius * 1.5
+			var ri := int(ceil(radius))
+			var rj := int(ceil(ry))
+			var r2 := radius * radius
+			for dy in range(-rj, rj + 1):
+				for dz in range(-ri, ri + 1):
+					for dx in range(-ri, ri + 1):
+						if float(dy * dy) / (ry * ry) + float(dx * dx + dz * dz) / r2 > 1.0:
+							continue
+						_place_ore(Vector3i(x + dx, cy + dy, z + dz), type)
+
+## Ставит руду, только если там уже камень (не трогает траву/землю/воздух).
+func _place_ore(v: Vector3i, type: int) -> void:
+	if not _in_bounds(v):
+		return
+	var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
+	if _voxels[idx] == STONE:
+		_voxels[idx] = type
+
+## Верхний твёрдый воксель колонки или -1.
+func _column_top(x: int, z: int) -> int:
+	for y in range(world_height - 1, -1, -1):
+		var idx := (x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)
+		if _voxels[idx] != AIR:
+			return y
+	return -1
+
+## Параметры жил: тип, сколько попыток, глубина от поверхности, радиус.
+func _ore_defs() -> Array:
+	return [
+		{"type": COAL, "count": ore_veins_coal, "depth_min": 4, "depth_max": 9, "radius": 1.7},
+		{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": 12, "radius": 1.6},
+		{"type": SILVER, "count": ore_veins_silver, "depth_min": 7, "depth_max": 15, "radius": 1.4},
+		{"type": GOLD, "count": ore_veins_gold, "depth_min": 8, "depth_max": 18, "radius": 1.5},
+		{"type": RUBY, "count": ore_veins_ruby, "depth_min": 10, "depth_max": 22, "radius": 1.3},
+		{"type": EMERALD, "count": ore_veins_emerald, "depth_min": 11, "depth_max": 24, "radius": 1.3},
+		{"type": DIAMOND, "count": ore_veins_diamond, "depth_min": 14, "depth_max": 30, "radius": 1.2},
+	]
 
 func _create_chunks() -> void:
 	var count_x := int(ceil(float(world_size_x) / chunk_size))
@@ -551,6 +653,20 @@ func _surface_vertex(cx: int, cy: int, cz: int, base_x: int, base_z: int):
 		base = dirt_color
 	elif type == WOOD:
 		base = wood_color
+	elif type == COAL:
+		base = stone_color.lerp(coal_color, 0.85)
+	elif type == IRON:
+		base = stone_color.lerp(iron_color, 0.8)
+	elif type == GOLD:
+		base = stone_color.lerp(gold_color, 0.85)
+	elif type == DIAMOND:
+		base = stone_color.lerp(diamond_color, 0.85)
+	elif type == RUBY:
+		base = stone_color.lerp(ruby_color, 0.85)
+	elif type == EMERALD:
+		base = stone_color.lerp(emerald_color, 0.85)
+	elif type == SILVER:
+		base = stone_color.lerp(silver_color, 0.8)
 	var tint := _voxel_tint(cx, cy, cz)
 	return [pos, Color(base.r * tint, base.g * tint, base.b * tint, 1.0)]
 
@@ -698,6 +814,21 @@ func _give_loot(loot: Dictionary) -> void:
 	var wood := int(loot.get(WOOD, 0))
 	if wood > 0:
 		hotbar.add_item(&"wood", wood)
+
+	# Руды: каждая — отдельный материал.
+	var ore_drops := {
+		COAL: &"coal",
+		IRON: &"iron",
+		GOLD: &"gold",
+		DIAMOND: &"diamond",
+		RUBY: &"ruby",
+		EMERALD: &"emerald",
+		SILVER: &"silver",
+	}
+	for ore_type in ore_drops:
+		var amount := int(loot.get(ore_type, 0))
+		if amount > 0:
+			hotbar.add_item(ore_drops[ore_type], amount)
 
 ## Ищет HUD-хотбар по всему дереву сцены (он может быть где угодно).
 func _find_hotbar(node: Node) -> Node:

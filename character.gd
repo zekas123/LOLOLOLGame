@@ -52,6 +52,13 @@ const GRASS := 1
 const DIRT := 2
 const STONE := 3
 const WOOD := 4
+const COAL := 5
+const IRON := 6
+const GOLD := 7
+const DIAMOND := 8
+const RUBY := 9
+const EMERALD := 10
+const SILVER := 11
 
 # Сцены отдельных блоков (ставим как дерево — визуально в редакторе или из хотбара).
 # Индекс массива = block_type (1=GRASS, 2=DIRT, 3=STONE, 4=WOOD).

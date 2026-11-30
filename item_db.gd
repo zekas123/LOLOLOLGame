@@ -23,7 +23,7 @@ extends RefCounted
 ##       cooldown    — пауза между ударами в секундах
 ##   }
 ##
-## kind == "material" — ресурс без применения (задел на будущее).
+## kind == "material" — ресурс без применения (руды и т.п.).
 ##
 ## Пример расширения:
 ##   1. Добавь запись в ITEMS (например, &"hoe" с kind "tool").
@@ -53,6 +53,43 @@ const ITEMS := {
 		"block_type": 4, # WOOD
 	},
 
+	# --- Руды (материалы, добываются киркой) ---
+	&"coal": {
+		"name": "Уголь",
+		"icon": preload("res://assets/items/coal.png"),
+		"kind": "material",
+	},
+	&"iron": {
+		"name": "Железо",
+		"icon": preload("res://assets/items/iron.png"),
+		"kind": "material",
+	},
+	&"silver": {
+		"name": "Серебро",
+		"icon": preload("res://assets/items/silver.png"),
+		"kind": "material",
+	},
+	&"gold": {
+		"name": "Золото",
+		"icon": preload("res://assets/items/gold.png"),
+		"kind": "material",
+	},
+	&"ruby": {
+		"name": "Рубин",
+		"icon": preload("res://assets/items/ruby.png"),
+		"kind": "material",
+	},
+	&"emerald": {
+		"name": "Изумруд",
+		"icon": preload("res://assets/items/emerald.png"),
+		"kind": "material",
+	},
+	&"diamond": {
+		"name": "Алмаз",
+		"icon": preload("res://assets/items/diamond.png"),
+		"kind": "material",
+	},
+
 	# --- Инструменты ---
 	&"shovel": {
 		"name": "Лопата",
@@ -72,7 +109,7 @@ const ITEMS := {
 		"kind": "tool",
 		"max_stack": 1,
 		"tool": {
-			"voxel_types": [3], # STONE
+			"voxel_types": [3, 5, 6, 7, 8, 9, 10, 11], # STONE + все руды
 			"chops_trees": false,
 			"power": 1,
 			"cooldown": 0.45,
