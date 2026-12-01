@@ -84,6 +84,10 @@ var target_zoom := CAM_DISTANCE_DEFAULT
 var pitch := PITCH_DEFAULT
 var current_distance := CAM_DISTANCE_DEFAULT
 var is_aiming := false
+# Вид от первого лица (V). В нём камера стоит в голове, а модель скрыта.
+var first_person := false
+# Дистанция третьего лица, к которой вернёмся после первого.
+var _third_person_distance := CAM_DISTANCE_DEFAULT
 # ПКМ держим, а не переключаем: прицел живёт, пока кнопка нажата.
 var _rmb_held := false
 # Вертикальный сдвиг при авто-шаге: тело поднимается сразу, а камера и
@@ -313,6 +317,10 @@ func _update_camera(delta: float, running: bool, horiz_speed: float) -> void:
 	var follow := clampf(CAM_FOLLOW_SPEED * delta, 0.0, 1.0)
 	camera_pivot.global_position = camera_pivot.global_position.lerp(desired_pivot, follow)
 
+	if first_person:
+		_update_first_person_camera(delta, running, horiz_speed)
+		return
+
 	# 2. Целевая дистанция: зум колесом, прицел ближе, бег чуть дальше.
 	var wanted := clampf(target_zoom, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
 	if is_aiming:
@@ -351,6 +359,36 @@ func _update_camera(delta: float, running: bool, horiz_speed: float) -> void:
 	elif running and horiz_speed > 100.0:
 		desired_fov = FOV_RUN
 	camera.fov = lerpf(camera.fov, desired_fov, clampf(FOV_SMOOTH * delta, 0.0, 1.0))
+
+## Вид от первого лица: камера стоит в глазах, тело скрыто.
+func _update_first_person_camera(delta: float, running: bool, horiz_speed: float) -> void:
+	camera.position = Vector3.ZERO
+	camera.rotation = Vector3(pitch, 0.0, 0.0)
+	model.visible = false
+
+	# Плавно гасим сдвиг после авто-шага, чтобы вид не дёргался.
+	camera.position.y += _step_visual_offset
+	_step_visual_offset *= exp(-STEP_CAMERA_DECAY * delta)
+
+	# FOV: бег расширяет, прицел сужает.
+	var desired_fov := FOV_WALK
+	if is_aiming:
+		desired_fov = FOV_AIM
+	elif running and horiz_speed > 100.0:
+		desired_fov = FOV_RUN
+	camera.fov = lerpf(camera.fov, desired_fov, clampf(FOV_SMOOTH * delta, 0.0, 1.0))
+
+## Переключает вид от первого лица и обратно, сохраняя зум третьего лица.
+func _set_first_person(enabled: bool) -> void:
+	if first_person == enabled:
+		return
+	first_person = enabled
+	if first_person:
+		_third_person_distance = current_distance
+		model.visible = false
+	else:
+		current_distance = _third_person_distance
+		model.visible = true
 
 func _apply_camera(shoulder: float) -> void:
 	# Орбита вокруг пивота: камера смещена вправо и назад, смотрит параллельно
@@ -411,12 +449,18 @@ func _input(event: InputEvent) -> void:
 
 	# Alt — временно освобождает мышь для кликов по кнопкам интерфейса.
 	if event is InputEventKey:
-		if event.keycode == KEY_ALT:
-			if event.pressed:
+		var key := event as InputEventKey
+		if key.keycode == KEY_ALT:
+			if key.pressed:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				if not _is_ui_open():
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif key.pressed and not key.echo and not _is_ui_open():
+			# V — вид от первого лица и обратно. Физическая клавиша —
+			# чтобы работало и на нелатинской раскладке.
+			if key.keycode == KEY_V or key.physical_keycode == KEY_V:
+				_set_first_person(not first_person)
 
 func _update_animation(running: bool) -> void:
 	if is_attacking:

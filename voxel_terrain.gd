@@ -11,7 +11,8 @@ extends Node3D
 ## и ConcavePolygonShape3D). При копании перестраиваются только затронутые чанки.
 ##
 ## Типы вокселей: 0 — воздух, 1 — трава, 2 — земля, 3 — камень, 4 — дерево,
-## 5..11 — руды (уголь, железо, золото, алмаз, рубин, изумруд, серебро).
+## 5..11 — руды (уголь, железо, золото, алмаз, рубин, изумруд, серебро),
+## 12 — бедрок (несокрушимый пол на дне мира).
 
 ## Излучается, когда террейн полностью сгенерирован и все чанки построены.
 signal build_done
@@ -29,6 +30,9 @@ const DIAMOND := 8
 const RUBY := 9
 const EMERALD := 10
 const SILVER := 11
+## Несокрушимый пол на дне мира. Добыть его нельзя, он держит игрока
+## внутри мира и не даёт провалиться в пустоту.
+const BEDROCK := 12
 
 ## Все типы руд — удобно для проверок и настроек инструментов.
 const ORE_TYPES := [COAL, IRON, GOLD, DIAMOND, RUBY, EMERALD, SILVER]
@@ -70,7 +74,19 @@ const HILLS := [
 ## Плоский мир как «суперплоский» в Minecraft: ровная трава без холмов и гор.
 @export var flat_world: bool = false
 ## Высота плоского мира в вокселях (верхний слой — трава).
-@export_range(2, 64) var flat_height_cells: int = 16
+@export_range(2, 256) var flat_height_cells: int = 16
+## Толщина несокрушимого бедрока на дне мира (0 — без бедрока).
+@export_range(0, 32) var bedrock_layers: int = 0
+
+@export_group("Границы мира")
+## Невидимые стены по периметру мира: игрок не может выйти за край
+## и упасть в пустоту, даже если прокопает боковую стену.
+@export var world_borders: bool = true
+## Отступ стен внутрь мира в вокселях. Если стена стоит ровно по кромке,
+## игрок прижимается к ней, камера упирается в стену и near-plane
+## проваливается в тонкую внешнюю оболочку меша — видно руды внутри.
+## Небольшой отступ не даёт подойти к кромке вплотную.
+@export_range(0, 16) var border_inset_cells: int = 3
 
 @export_group("Горы")
 ## Частота маски: где вообще будут горы (меньше = крупнее регионы).
@@ -100,6 +116,7 @@ const HILLS := [
 @export var ruby_color := Color(0.86, 0.14, 0.20)
 @export var emerald_color := Color(0.18, 0.86, 0.44)
 @export var silver_color := Color(0.86, 0.88, 0.92)
+@export var bedrock_color := Color(0.12, 0.12, 0.14)
 
 @export_group("Руды")
 ## Сколько жил каждого типа пытаться разместить в мире.
@@ -121,16 +138,20 @@ const WORLD_PRESET_NAMES := ["Обычный", "Плоский", "Шахта", "
 
 @export_group("Пресеты миров")
 @export var world_preset: WorldPreset = WorldPreset.NORMAL
-## Кнопка в инспекторе: применить выбранный пресет и перегенерировать террейн.
+## Кнопка в инспекторе: применить выбранный пресет к параметрам террейна.
+## После этого нажми «Перегенерировать террейн», чтобы увидеть результат.
 @export_tool_button("Применить пресет мира") var _apply_preset_button = _apply_world_preset
 
 ## Настраивает все параметры под выбранный пресет. Можно менять в инспекторе
 ## и нажимать кнопку — не нужно править project.godot и переключать сцены.
 func _apply_world_preset() -> void:
-	print("[Terrain] _apply_world_preset called, world_preset=", world_preset)
 	match world_preset:
 		WorldPreset.NORMAL:
 			flat_world = false
+			bedrock_layers = 0
+			world_size_x = 192
+			world_size_z = 192
+			world_height = 80
 			flat_height_cells = 16
 			noise_seed = 1337
 			base_height_cells = 3
@@ -149,6 +170,10 @@ func _apply_world_preset() -> void:
 			ore_veins_diamond = 55
 		WorldPreset.FLAT:
 			flat_world = true
+			bedrock_layers = 0
+			world_size_x = 192
+			world_size_z = 192
+			world_height = 80
 			flat_height_cells = 16
 			noise_seed = 1337
 			base_height_cells = 3
@@ -165,23 +190,31 @@ func _apply_world_preset() -> void:
 			ore_veins_diamond = 28
 		WorldPreset.MINING:
 			flat_world = true
-			flat_height_cells = 8
+			world_size_x = 224
+			world_size_z = 224
+			world_height = 112
+			flat_height_cells = 96
+			bedrock_layers = 4
 			noise_seed = 777
 			base_height_cells = 2
 			noise_amplitude_cells = 0.0
 			mountain_mask_frequency = 0.00012
 			mountain_mask_threshold = 1.0
 			mountain_height_cells = 0.0
-			# Руды близко к поверхности и очень много.
-			ore_veins_coal = 800
-			ore_veins_iron = 600
-			ore_veins_silver = 300
-			ore_veins_gold = 250
-			ore_veins_ruby = 150
-			ore_veins_emerald = 120
-			ore_veins_diamond = 80
+			# Руды по всей глубине шахты.
+			ore_veins_coal = 1600
+			ore_veins_iron = 1300
+			ore_veins_silver = 650
+			ore_veins_gold = 600
+			ore_veins_ruby = 450
+			ore_veins_emerald = 400
+			ore_veins_diamond = 275
 		WorldPreset.MOUNTAINS:
 			flat_world = false
+			bedrock_layers = 0
+			world_size_x = 192
+			world_size_z = 192
+			world_height = 80
 			flat_height_cells = 16
 			noise_seed = 4242
 			base_height_cells = 5
@@ -225,6 +258,10 @@ func _ready() -> void:
 
 ## Строит (или перестраивает) весь террейн. Работает и в игре, и в редакторе.
 func _build_all() -> void:
+	# Отложенный вызов мог прийти уже после закрытия/перезагрузки сцены.
+	if not is_inside_tree():
+		return
+
 	# Один материал для всего террейна — плоские вершинные цвета без текстур.
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
@@ -233,10 +270,12 @@ func _build_all() -> void:
 	_material.metallic = 0.0
 
 	_clear_chunks()
+	_clear_borders()
 	var t0 := Time.get_ticks_msec()
 	_generate_world()
 	_apply_edits()
 	_create_chunks()
+	_create_borders()
 	# Деревья и прочие объекты с tree_snap.gd переезжают на новую высоту рельефа.
 	get_tree().call_group("terrain_snap", "_snap")
 	if not Engine.is_editor_hint():
@@ -257,6 +296,67 @@ func _clear_chunks() -> void:
 			remove_child(child)
 			child.free()
 	_chunks.clear()
+
+## Убирает невидимые стены границ мира перед пересборкой.
+func _clear_borders() -> void:
+	for child in get_children():
+		if child.name.begins_with("WorldBorder_"):
+			remove_child(child)
+			child.free()
+
+## Невидимые стены по периметру мира. Террейн снаружи выглядит как
+## отвесная скала, но если игрок прокопает её сбоку, стены не дадут
+## выйти за край и упасть в пустоту. Высота с запасом — над миром
+## нельзя перепрыгнуть даже с построенной башни.
+func _create_borders() -> void:
+	# В редакторе стены не нужны: они невидимы, но мешают кисти и засоряют
+	# дерево сцены. В игре создаются всегда.
+	if Engine.is_editor_hint() or not world_borders:
+		return
+
+	var half_x := world_size_x * voxel_size * 0.5
+	var half_z := world_size_z * voxel_size * 0.5
+	var thickness := voxel_size * 2.0
+	# Отступ внутрь: у самой кромки камера вжимается в стену и сквозь
+	# near-plane видит руды внутри террейна. Сдвигаем стены внутрь, чтобы
+	# игрок (а значит и камера) не мог подойти к кромке вплотную.
+	var inset := float(border_inset_cells) * voxel_size
+	var inner_x := maxf(voxel_size, half_x - inset)
+	var inner_z := maxf(voxel_size, half_z - inset)
+	var bottom := -voxel_size * 10.0
+	var top := world_height * voxel_size + voxel_size * 30.0
+	var height := top - bottom
+	var center_y := (top + bottom) * 0.5
+	var span_x := world_size_x * voxel_size + thickness * 2.0
+	var span_z := world_size_z * voxel_size + thickness * 2.0
+
+	_add_border("WorldBorder_XNeg",
+		Vector3(thickness, height, span_z),
+		Vector3(-inner_x - thickness * 0.5, center_y, 0.0))
+	_add_border("WorldBorder_XPos",
+		Vector3(thickness, height, span_z),
+		Vector3(inner_x + thickness * 0.5, center_y, 0.0))
+	_add_border("WorldBorder_ZNeg",
+		Vector3(span_x, height, thickness),
+		Vector3(0.0, center_y, -inner_z - thickness * 0.5))
+	_add_border("WorldBorder_ZPos",
+		Vector3(span_x, height, thickness),
+		Vector3(0.0, center_y, inner_z + thickness * 0.5))
+
+## Создаёт одну невидимую стену-коллайдер.
+func _add_border(border_name: String, size: Vector3, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = border_name
+	body.position = pos
+	body.collision_layer = 1
+	body.collision_mask = 0
+
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	add_child(body)
 
 # ---------------------------------------------------------------------------
 # Генерация
@@ -296,6 +396,9 @@ func _generate_world() -> void:
 	var half_z := world_size_z * 0.5
 	# Выше этой высоты верхний слой становится камнем (скалистые вершины).
 	var rocky_height := base_height_cells + 12
+	# Бедрок не должен занимать весь мир, даже при маленькой высоте.
+	var layers := mini(bedrock_layers, world_height - 2)
+	var min_top := maxi(1, layers + 1)
 
 	for z in world_size_z:
 		var wz := (z - half_z + 0.5) * voxel_size
@@ -323,7 +426,7 @@ func _generate_world() -> void:
 					ridge = pow(ridge, mountain_roughness)
 					h += m * mountain_height_cells * ridge
 
-			var top := clampi(int(round(h)), 1, world_height - 1)
+			var top := clampi(int(round(h)), min_top, world_height - 1)
 			var rocky := not flat_world and top > rocky_height
 			for y in top:
 				var type := STONE
@@ -333,6 +436,11 @@ func _generate_world() -> void:
 					type = DIRT
 				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = type
 
+			# Несокрушимый бедрок на дне. Верхний слой колонки не трогаем:
+			# min_top гарантирует, что под ним всегда есть хотя бы один слой.
+			for y in layers:
+				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = BEDROCK
+
 	# Руды: жилы внутри камня, глубина отсчитывается от поверхности колонки.
 	_generate_ores()
 
@@ -341,10 +449,17 @@ func _generate_world() -> void:
 	_base_voxels = _voxels.duplicate()
 
 ## Размещает жилы руд в камне. Глубина считается от поверхности колонки:
-## уголь ближе к траве, алмаз — глубоко (в основном в горах).
+## уголь ближе к траве, алмаз — глубоко. В плоских мирах диапазон
+## растягивается на всю доступную глубину, чтобы руды были по всей шахте.
 func _generate_ores() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = noise_seed
+	# В игре — новый случайный узор руд при каждом создании/перезапуске мира.
+	# В редакторе оставляем детерминированный, чтобы пересборка сцены не
+	# «перетасовывала» руды под курсором.
+	if Engine.is_editor_hint():
+		rng.seed = noise_seed
+	else:
+		rng.randomize()
 	for def in _ore_defs():
 		var type: int = def["type"]
 		var count: int = def["count"]
@@ -390,7 +505,20 @@ func _column_top(x: int, z: int) -> int:
 	return -1
 
 ## Параметры жил: тип, сколько попыток, глубина от поверхности, радиус.
+## В плоском мире глубина масштабируется под его реальную высоту: иначе
+## в глубокой шахте руды кучковались бы только у поверхности.
 func _ore_defs() -> Array:
+	if flat_world:
+		var span := maxi(6, mini(flat_height_cells, world_height) - bedrock_layers - 2)
+		return [
+			{"type": COAL, "count": ore_veins_coal, "depth_min": 3, "depth_max": maxi(4, int(span * 0.20)), "radius": 1.7},
+			{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": maxi(6, int(span * 0.32)), "radius": 1.6},
+			{"type": SILVER, "count": ore_veins_silver, "depth_min": 9, "depth_max": maxi(10, int(span * 0.48)), "radius": 1.4},
+			{"type": GOLD, "count": ore_veins_gold, "depth_min": 13, "depth_max": maxi(14, int(span * 0.62)), "radius": 1.5},
+			{"type": RUBY, "count": ore_veins_ruby, "depth_min": 17, "depth_max": maxi(18, int(span * 0.76)), "radius": 1.3},
+			{"type": EMERALD, "count": ore_veins_emerald, "depth_min": 21, "depth_max": maxi(22, int(span * 0.88)), "radius": 1.3},
+			{"type": DIAMOND, "count": ore_veins_diamond, "depth_min": 28, "depth_max": maxi(29, int(span * 0.98)), "radius": 1.2},
+		]
 	return [
 		{"type": COAL, "count": ore_veins_coal, "depth_min": 4, "depth_max": 9, "radius": 1.7},
 		{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": 12, "radius": 1.6},
@@ -768,6 +896,8 @@ func _surface_vertex(cx: int, cy: int, cz: int, base_x: int, base_z: int):
 		base = stone_color.lerp(emerald_color, 0.85)
 	elif type == SILVER:
 		base = stone_color.lerp(silver_color, 0.8)
+	elif type == BEDROCK:
+		base = bedrock_color
 	var tint := _voxel_tint(cx, cy, cz)
 	return [pos, Color(base.r * tint, base.g * tint, base.b * tint, 1.0)]
 
@@ -1005,6 +1135,8 @@ func _clear_voxel(v: Vector3i, allowed_types: Array = []) -> int:
 	var type := _voxels[i]
 	if type == AIR:
 		return AIR
+	if type == BEDROCK:
+		return AIR # бедрок не добывается никаким инструментом
 	if not allowed_types.is_empty() and type not in allowed_types:
 		return AIR
 	_voxels[i] = AIR
