@@ -9,7 +9,9 @@ const TURN_SMOOTH_WALK := 12.0   # Плавность дуги поворота 
 const TURN_SMOOTH_RUN := 8.5     # При беге радиус разворота шире (инерция)
 const ACCELERATION := 2500.0     # Разгон
 const FRICTION := 3000.0         # Торможение по инерции
-const STEP_HEIGHT := 50.0        # Авто-ступенька: половина блока (50 из 100), чтобы персонаж сам заходил на блок
+const STEP_HEIGHT := 100.0        # Максимальная высота ступеньки (один блок)
+const STEP_SLIDE_ITERATIONS := 4  # Итерации скольжения при проверке шага
+const STEP_CAMERA_DECAY := 20.0   # Скорость сглаживания камеры после шага
 
 # --- Камера в стиле Enshrouded ---
 const MOUSE_SENSITIVITY := 0.003     # Чувствительность мыши
@@ -84,6 +86,10 @@ var current_distance := CAM_DISTANCE_DEFAULT
 var is_aiming := false
 # ПКМ держим, а не переключаем: прицел живёт, пока кнопка нажата.
 var _rmb_held := false
+# Вертикальный сдвиг при авто-шаге: тело поднимается сразу, а камера и
+# модель плавно «догоняют» его (смещение в мировых единицах).
+var _step_visual_offset := 0.0
+var _model_base_position := Vector3.ZERO
 
 # Переиспользуемые объекты запроса для коллизии камеры (не создаём каждый кадр).
 var _cam_probe_shape := SphereShape3D.new()
@@ -110,6 +116,7 @@ func _ready() -> void:
 	current_distance = CAM_DISTANCE_DEFAULT
 	camera.fov = FOV_WALK
 	_apply_camera(CAM_SHOULDER_OFFSET)
+	_model_base_position = model.position
 
 	for anim_name in ["Idle", "Walking", "Running"]:
 		var a := anim.get_animation(anim_name)
@@ -123,7 +130,6 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
-	var running := Input.is_key_pressed(KEY_SHIFT)
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	# Прицел живёт, пока зажата ПКМ; открытый интерфейс его гасит.
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -131,6 +137,8 @@ func _physics_process(delta: float) -> void:
 	is_aiming = _rmb_held \
 		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
 		and not _is_ui_open()
+	# В прицеле бег отключён: Shift не разгоняет и не включает анимацию бега.
+	var running := Input.is_key_pressed(KEY_SHIFT) and not is_aiming
 
 	# Заморозка движения, прыжка и поворотов, пока идёт анимация удара
 	if is_attacking:
@@ -172,9 +180,29 @@ func _physics_process(delta: float) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
 			velocity.z = move_toward(velocity.z, 0.0, FRICTION * delta)
 
+	var was_grounded := is_on_floor()
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	var vertical_speed := velocity.y
+
+	# Авто-шаг вверх (готовое решение на test_move, совместимое с Jolt).
 	if not is_attacking:
-		_try_step_up(delta)
+		_stair_step_up(delta, horizontal)
+
+	# Jolt корректнее отрабатывает ступеньки, если двигать горизонталь и
+	# вертикаль отдельными вызовами move_and_slide.
+	velocity = horizontal
 	move_and_slide()
+	horizontal = Vector3(velocity.x, 0.0, velocity.z)
+	vertical_speed += velocity.y
+
+	velocity = Vector3(0.0, vertical_speed, 0.0)
+	move_and_slide()
+	_stair_step_down(was_grounded)
+	vertical_speed = velocity.y
+	horizontal.x += velocity.x
+	horizontal.z += velocity.z
+	velocity = Vector3(horizontal.x, vertical_speed, horizontal.z)
+
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
@@ -214,30 +242,70 @@ func _physics_process(delta: float) -> void:
 			_use_tool(tool_id)
 			chop_cooldown = ItemDB.tool_cooldown(tool_id)
 
-func _try_step_up(delta: float) -> void:
-	# Автоматически заходим на низкую ступеньку (один воксель), вместо того
-	# чтобы упираться в неё. Работает только на земле и при движении.
-	if not is_on_floor():
+## Готовое решение шага вверх на test_move (адаптировано под Jolt).
+## Проверяем траекторию «вверх → вперёд → вниз» и поднимаем тело по Y.
+func _stair_step_up(delta: float, horizontal: Vector3) -> void:
+	if not is_on_floor() or horizontal.length_squared() < 100.0:
 		return
 
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	if horizontal.length_squared() < 100.0:
+	var result := KinematicCollision3D.new()
+	var sweep := global_transform
+
+	# Впереди должно быть препятствие, иначе шаг не нужен.
+	if not test_move(sweep, horizontal * delta, result, safe_margin):
 		return
 
-	var motion := horizontal * delta
-	if not test_move(global_transform, motion):
-		return # впереди свободно — ступенька не нужна
+	var horizontal_remainder := result.get_remainder()
 
-	var up := Vector3.UP * STEP_HEIGHT
-	if test_move(global_transform, up):
-		return # над головой нет места
+	# Поднимаемся вверх от места столкновения.
+	sweep = sweep.translated(result.get_travel())
+	var pre_sweep_y := sweep.origin.y
+	sweep = _iterate_sweep(sweep, Vector3(0.0, STEP_HEIGHT, 0.0), result)
 
-	# Если на высоте ступеньки путь тоже перекрыт — препятствие выше,
-	# значит его нужно перепрыгивать обычным прыжком.
-	if test_move(global_transform.translated(up), motion):
+	var height_travelled := sweep.origin.y - pre_sweep_y
+	if height_travelled <= 0.0:
 		return
 
-	global_position += up
+	# Двигаемся вперёд остатком горизонтального хода.
+	sweep = _iterate_sweep(sweep, horizontal_remainder, result)
+
+	# Опускаемся на поверхность ступеньки (не больше, чем поднялись).
+	if not test_move(sweep, Vector3(0.0, -height_travelled, 0.0), result, safe_margin):
+		return
+
+	var floor_angle := result.get_normal().angle_to(Vector3.UP)
+	if absf(floor_angle) > floor_max_angle:
+		return
+
+	sweep = sweep.translated(result.get_travel())
+	var distance := sweep.origin.y - global_position.y
+	global_position.y = sweep.origin.y
+	# Тело поднялось сразу; камера и модель плавно «догонят» его.
+	_step_visual_offset -= distance
+
+## Скользящий свип по препятствиям (до STEP_SLIDE_ITERATIONS раз).
+func _iterate_sweep(sweep: Transform3D, motion: Vector3, result: KinematicCollision3D) -> Transform3D:
+	for i in STEP_SLIDE_ITERATIONS:
+		var hit := test_move(sweep, motion, result, safe_margin)
+		sweep = sweep.translated(result.get_travel())
+		if not hit:
+			break
+		motion = motion.slide(result.get_normal())
+	return sweep
+
+## Плавный шаг вниз, чтобы не «висеть» в воздухе после схода со ступеньки.
+func _stair_step_down(was_grounded: bool) -> void:
+	if not was_grounded or velocity.y >= 0.0 or is_on_floor():
+		return
+
+	var result := KinematicCollision3D.new()
+	if not test_move(global_transform, Vector3(0.0, -STEP_HEIGHT, 0.0), result, safe_margin):
+		return
+
+	var previous_y := global_position.y
+	global_transform = global_transform.translated(result.get_travel())
+	apply_floor_snap()
+	_step_visual_offset -= global_position.y - previous_y
 
 func _update_camera(delta: float, running: bool, horiz_speed: float) -> void:
 	# 1. Пивот мягко догоняет голову: камера плывёт за телом, а не приклеена.
@@ -264,6 +332,14 @@ func _update_camera(delta: float, running: bool, horiz_speed: float) -> void:
 	# 5. Ставим камеру на плечо и наклоняем по pitch.
 	var shoulder := CAM_SHOULDER_AIM if is_aiming else CAM_SHOULDER_OFFSET
 	_apply_camera(shoulder)
+
+	# 5b. Плавно гасим вертикальный сдвиг после авто-шага: камера и модель
+	# «догоняют» тело, не проваливаясь в блок (у тела масштаб 120).
+	camera.position.y += _step_visual_offset
+	var body_scale_y := global_transform.basis.get_scale().y
+	if not is_zero_approx(body_scale_y):
+		model.position.y = _model_base_position.y + _step_visual_offset / body_scale_y
+	_step_visual_offset *= exp(-STEP_CAMERA_DECAY * delta)
 
 	# 6. Если камера вжата в стену — прячем модель, чтобы она не закрывала обзор.
 	model.visible = current_distance > 130.0

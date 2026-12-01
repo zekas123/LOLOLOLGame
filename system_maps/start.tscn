@@ -4,9 +4,9 @@
 [ext_resource type="Script" uid="uid://mcsgfkemx6c1" path="res://static_body_3d.gd" id="4_cm0pq"]
 [ext_resource type="Script" uid="uid://bh4eu1rklyqs1" path="res://tree_snap.gd" id="5_snap"]
 [ext_resource type="PackedScene" uid="uid://diixilgas6ec3" path="res://Character.tscn" id="Character_scene"]
-[ext_resource type="PackedScene" path="res://VoxelTerrain.tscn" id="VoxelTerrain_scene"]
-[ext_resource type="Script" path="res://system_maps/WorldRoot.gd" id="WorldRoot_scene"]
 [ext_resource type="PackedScene" path="res://ui/LoadingScreen.tscn" id="LoadingScreen_scene"]
+[ext_resource type="PackedScene" path="res://VoxelTerrain.tscn" id="VoxelTerrain_scene"]
+[ext_resource type="Script" uid="uid://cqqp8owq2nhfu" path="res://system_maps/WorldRoot.gd" id="WorldRoot_scene"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 
@@ -184500,7 +184500,7 @@ Vector3i(191, 50, 69): 0
 transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 600, 0)
 
 [node name="mdvl_farm_apple_tree_012" parent="." unique_id=1227196186 instance=ExtResource("3_r0du0")]
-transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 389.17303, 300, -1381.2598)
+transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 389.17303, 700, -1381.2598)
 script = ExtResource("5_snap")
 
 [node name="StaticBody3D" type="StaticBody3D" parent="mdvl_farm_apple_tree_012" unique_id=1602363422]
@@ -184521,4 +184521,4 @@ script = ExtResource("4_cm0pq")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="mdvl_farm_apple_tree_013/StaticBody3D" unique_id=1876507426]
 shape = SubResource("CylinderShape3D_hoj5p")
 
-[node name="LoadingScreen" parent="." instance=ExtResource("LoadingScreen_scene")]
+[node name="LoadingScreen" parent="." unique_id=183133808 instance=ExtResource("LoadingScreen_scene")]
