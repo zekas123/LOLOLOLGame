@@ -1080,6 +1080,30 @@ func is_solid_world(world_point: Vector3) -> bool:
 		return false
 	return _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)] != AIR
 
+## Переводит точку мира в индекс вокселя (может быть вне границ).
+func world_to_voxel(world_point: Vector3) -> Vector3i:
+	return _to_voxel(to_local(world_point))
+
+## Твёрдый ли воксель с данным индексом (с учётом границ мира).
+func is_solid_voxel(v: Vector3i) -> bool:
+	if not _in_bounds(v):
+		return false
+	return _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)] != AIR
+
+## Индекс верхнего твёрдого вокселя колонки (или -1, если колонка пустая).
+func column_top_y(x: int, z: int) -> int:
+	if x < 0 or x >= world_size_x or z < 0 or z >= world_size_z:
+		return -1
+	return _top_y(x, z)
+
+## Мировая точка в центре верхней грани вокселя — сюда ставится объект.
+func voxel_top_center_world(v: Vector3i) -> Vector3:
+	var local := Vector3(
+		(v.x + 0.5 - world_size_x * 0.5) * voxel_size,
+		(v.y + 1) * voxel_size,
+		(v.z + 0.5 - world_size_z * 0.5) * voxel_size)
+	return to_global(local)
+
 ## Запасной луч по сетке вокселей для редакторной кисти.
 ## Нужен, если физический луч в редакторе не отвечает. Возвращает
 ## {point: Vector3, normal: Vector3} в мировых координатах или {}.

@@ -95,6 +95,16 @@ var _rmb_held := false
 var _step_visual_offset := 0.0
 var _model_base_position := Vector3.ZERO
 
+# --- Постановка построек (верстак и т.п.) ---
+const PLACE_MIN_PLAYER_DIST := 110.0 # Не ставим постройку в самого игрока
+var _ghost: Node3D = null
+var _ghost_item_id: StringName = &""
+var _ghost_material: StandardMaterial3D = null
+var _placement_result: Dictionary = {}
+var _placement_shape := BoxShape3D.new()
+var _placement_params := PhysicsShapeQueryParameters3D.new()
+var _terrain_cache: Node3D = null
+
 # Переиспользуемые объекты запроса для коллизии камеры (не создаём каждый кадр).
 var _cam_probe_shape := SphereShape3D.new()
 var _cam_probe_params := PhysicsShapeQueryParameters3D.new()
@@ -211,6 +221,10 @@ func _physics_process(delta: float) -> void:
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
 
+	# Прозрачный предпросмотр постройки в руке (верстак): зелёный — можно
+	# ставить, красный — поверхность неровная или место занято.
+	_update_placeable_preview()
+
 	# Прицел: красный, только если текущим предметом реально можно
 	# воздействовать на цель (правильный инструмент / блок в руке).
 	var hovering_tree := false
@@ -229,6 +243,8 @@ func _physics_process(delta: float) -> void:
 	elif hovering_terrain:
 		if ItemDB.is_block_item(active_id):
 			can_act = true
+		elif ItemDB.is_placeable_item(active_id):
+			can_act = bool(_placement_result.get("valid", false))
 		elif ItemDB.is_tool_item(active_id):
 			var hit_normal: Vector3 = interaction_ray.get_collision_normal()
 			var hit_point: Vector3 = interaction_ray.get_collision_point()
@@ -569,6 +585,10 @@ func _handle_lmb() -> void:
 		if try_place(ItemDB.block_type(item_id)):
 			_consume_selected_item()
 		return
+	if ItemDB.is_placeable_item(item_id):
+		if _try_place_placeable(item_id):
+			_consume_selected_item()
+		return
 	if ItemDB.is_tool_item(item_id):
 		_use_tool(item_id)
 
@@ -599,6 +619,198 @@ func _consume_selected_item() -> void:
 		hotbar.clear_item(index)
 	else:
 		hotbar.set_item(index, StringName(item.get("id", &"")), left)
+
+# ---------------------------------------------------------------------------
+# Постановка построек (верстак): прозрачный предпросмотр + проверка места
+# ---------------------------------------------------------------------------
+
+## Каждый кадр обновляет прозрачный предпросмотр постройки в руке.
+func _update_placeable_preview() -> void:
+	var item_id := _active_item_id()
+	if item_id == &"" or not ItemDB.is_placeable_item(item_id) or _is_ui_open():
+		_hide_placement_preview()
+		return
+
+	var ghost := _ensure_placement_ghost(item_id)
+	if ghost == null:
+		_placement_result = {}
+		return
+
+	var result := _compute_placement(item_id)
+	_placement_result = result
+	if result.is_empty():
+		ghost.visible = false
+		return
+
+	ghost.visible = true
+	ghost.global_position = result["position"]
+	ghost.rotation.y = result["yaw"]
+
+	var tint := Color(0.35, 1.0, 0.45, 0.38) # зелёный — можно ставить
+	if not bool(result["valid"]):
+		tint = Color(1.0, 0.28, 0.24, 0.42) # красный — нельзя
+	_ghost_material.albedo_color = tint
+
+## Создаёт (или переиспользует) полупрозрачную копию постройки без коллизии.
+func _ensure_placement_ghost(item_id: StringName) -> Node3D:
+	if is_instance_valid(_ghost) and _ghost_item_id == item_id:
+		return _ghost
+	if is_instance_valid(_ghost):
+		_ghost.queue_free()
+	_ghost = null
+	_ghost_item_id = item_id
+
+	var scene: PackedScene = ItemDB.placeable_scene(item_id)
+	if scene == null:
+		return null
+	var node := scene.instantiate() as Node3D
+	if node == null:
+		return null
+	node.name = "PlacementGhost"
+
+	if node is CollisionObject3D:
+		var body := node as CollisionObject3D
+		body.collision_layer = 0
+		body.collision_mask = 0
+	for n in node.find_children("*", "CollisionShape3D", true, false):
+		(n as CollisionShape3D).disabled = true
+
+	if _ghost_material == null:
+		_ghost_material = StandardMaterial3D.new()
+		_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_ghost_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_ghost_material.albedo_color = Color(0.35, 1.0, 0.45, 0.38)
+	for n in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.material_override = _ghost_material
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var root := get_tree().current_scene
+	if root == null:
+		root = get_parent()
+	root.add_child(node)
+	node.remove_from_group("placed_structures")
+	if node is CollisionObject3D:
+		var body_after := node as CollisionObject3D
+		body_after.collision_layer = 0
+		body_after.collision_mask = 0
+	node.visible = false
+	_ghost = node
+	return node
+
+func _hide_placement_preview() -> void:
+	_placement_result = {}
+	if is_instance_valid(_ghost):
+		_ghost.visible = false
+
+## Считает точку установки и проверяет, что поверхность идеально ровная,
+## а место не занято деревьями/другими постройками.
+func _compute_placement(item_id: StringName) -> Dictionary:
+	if interaction_ray == null:
+		return {}
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return {}
+	var collider := interaction_ray.get_collider()
+	if collider == null or not (collider is Node) \
+			or not (collider as Node).is_in_group("voxel_terrain"):
+		return {}
+
+	# Только горизонтальная верхняя грань: в стену и в потолок не ставим.
+	var normal: Vector3 = interaction_ray.get_collision_normal()
+	if normal.y < 0.9:
+		return {}
+
+	var terrain := _get_terrain()
+	if terrain == null:
+		return {}
+
+	var hit_point: Vector3 = interaction_ray.get_collision_point()
+	var voxel: Vector3i = terrain.world_to_voxel(
+		hit_point - normal * (terrain.voxel_size * 0.5))
+	if not terrain.is_solid_voxel(voxel):
+		return {}
+
+	var base_pos: Vector3 = terrain.voxel_top_center_world(voxel)
+	var size: Vector3 = ItemDB.placeable_size(item_id)
+	var yaw := snappedf(model.rotation.y, PI * 0.5)
+	var basis := Basis(Vector3.UP, yaw)
+	var valid := true
+
+	# 1. Все воксельные колонки под пятном должны быть одной высоты.
+	var half_x := size.x * 0.5
+	var half_z := size.z * 0.5
+	var corner_a: Vector3 = base_pos + basis * Vector3(-half_x, 0.0, -half_z)
+	var corner_b: Vector3 = base_pos + basis * Vector3(half_x, 0.0, half_z)
+	var v_min: Vector3i = terrain.world_to_voxel(corner_a)
+	var v_max: Vector3i = terrain.world_to_voxel(corner_b)
+	for cz in range(mini(v_min.z, v_max.z), maxi(v_min.z, v_max.z) + 1):
+		for cx in range(mini(v_min.x, v_max.x), maxi(v_min.x, v_max.x) + 1):
+			if terrain.column_top_y(cx, cz) != voxel.y:
+				valid = false
+				break
+		if not valid:
+			break
+
+	# 2. Место не должно быть занято деревьями или другими постройками.
+	if valid:
+		_placement_shape.size = Vector3(size.x - 2.0, size.y - 4.0, size.z - 2.0)
+		_placement_params.shape = _placement_shape
+		_placement_params.transform = Transform3D(
+			basis, base_pos + Vector3.UP * (size.y * 0.5 + 3.0))
+		_placement_params.collision_mask = 1
+		_placement_params.exclude = [get_rid()]
+		var overlaps := get_world_3d().direct_space_state.intersect_shape(
+			_placement_params, 8)
+		if not overlaps.is_empty():
+			valid = false
+
+	# 3. Не ставим постройку внутрь самого игрока.
+	if valid:
+		var flat_dist := Vector2(
+			base_pos.x - global_position.x,
+			base_pos.z - global_position.z).length()
+		if flat_dist < PLACE_MIN_PLAYER_DIST:
+			valid = false
+
+	return {
+		"position": base_pos,
+		"yaw": yaw,
+		"valid": valid,
+	}
+
+## Устанавливает постройку в проверенную точку. Возвращает true при успехе.
+func _try_place_placeable(item_id: StringName) -> bool:
+	_update_placeable_preview()
+	if not bool(_placement_result.get("valid", false)):
+		return false
+
+	var scene: PackedScene = ItemDB.placeable_scene(item_id)
+	if scene == null:
+		return false
+	var node := scene.instantiate()
+	if node == null:
+		return false
+	var root := get_tree().current_scene
+	if root == null:
+		return false
+	root.add_child(node)
+	if node is Node3D:
+		(node as Node3D).global_position = _placement_result["position"]
+		(node as Node3D).rotation.y = _placement_result["yaw"]
+	return true
+
+## Корень воксельного террейна текущего мира (кэшируется на одну сцену).
+func _get_terrain() -> Node3D:
+	if is_instance_valid(_terrain_cache) and _terrain_cache.is_inside_tree():
+		return _terrain_cache
+	_terrain_cache = null
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	_terrain_cache = scene.get_node_or_null("VoxelTerrain") as Node3D
+	return _terrain_cache
 
 ## Открыт ли какой-нибудь игровой интерфейс (инвентарь). Пока открыт —
 ## копать, ставить и прицеливаться нельзя, но бегать можно.

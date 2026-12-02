@@ -25,6 +25,10 @@ extends RefCounted
 ##
 ## kind == "material" — ресурс без применения (руды и т.п.).
 ##
+## kind == "placeable" — объект, который ставится в мир как отдельная 3D-сцена:
+##   scene      — путь к PackedScene (например, верстак)
+##   place_size — габариты объекта в юнитах мира (X, Y, Z) для проверки места
+##
 ## Пример расширения:
 ##   1. Добавь запись в ITEMS (например, &"hoe" с kind "tool").
 ##   2. Для нового типа добычи укажи voxel_types или chops_trees.
@@ -88,6 +92,16 @@ const ITEMS := {
 		"name": "Алмаз",
 		"icon": preload("res://assets/items/diamond.png"),
 		"kind": "material",
+	},
+
+	# --- Постройки (ставятся отдельной 3D-сценой) ---
+	&"workbench": {
+		"name": "Верстак",
+		"icon": preload("res://assets/items/workbench.png"),
+		"kind": "placeable",
+		"max_stack": 99,
+		"scene": "res://Workbench.tscn",
+		"place_size": Vector3(90.0, 98.0, 108.0),
 	},
 
 	# --- Инструменты ---
@@ -157,6 +171,20 @@ static func is_block_item(id: StringName) -> bool:
 
 static func is_tool_item(id: StringName) -> bool:
 	return kind(id) == "tool"
+
+static func is_placeable_item(id: StringName) -> bool:
+	return kind(id) == "placeable"
+
+## Сцена, которую нужно создать при установке предмета (или null).
+static func placeable_scene(id: StringName) -> PackedScene:
+	var path: String = String(ITEMS.get(id, {}).get("scene", ""))
+	if path.is_empty():
+		return null
+	return load(path) as PackedScene
+
+## Габариты устанавливаемого объекта в юнитах мира.
+static func placeable_size(id: StringName) -> Vector3:
+	return ITEMS.get(id, {}).get("place_size", Vector3(100.0, 100.0, 100.0))
 
 
 # ---------------------------------------------------------------------------

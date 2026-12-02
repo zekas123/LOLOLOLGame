@@ -249,6 +249,8 @@ func save_inventory_to_file() -> void:
 func load_inventory_from_save() -> void:
 	var file = FileAccess.open("user://inventory_save.json", FileAccess.READ)
 	if file == null:
+		# Сохранения ещё нет — просто гарантируем стартовый верстак.
+		ensure_item(&"workbench", 1)
 		return
 	var json_str = file.get_line()
 	file.close()
@@ -272,6 +274,32 @@ func load_inventory_from_save() -> void:
 		var inv_node := _find_node_by_name(get_tree().current_scene, "Inventory")
 		if inv_node != null and inv_node.has_method("load_save_data"):
 			inv_node.load_save_data(inv_data)
+
+	# Верстак должен быть всегда: если в сохранении его не было — выдаём.
+	ensure_item(&"workbench", 1)
+
+## Есть ли предмет в хотбаре или в сетке инвентаря.
+func has_item(item_id: StringName) -> bool:
+	for i in SLOT_COUNT:
+		if StringName(_items[i].get("id", &"")) == item_id \
+				and int(_items[i].get("count", 0)) > 0:
+			return true
+	var parent := get_parent()
+	if parent == null:
+		return false
+	var inventory := parent.get_node_or_null("Inventory")
+	if inventory != null and inventory.has_method("get_save_data"):
+		for entry in inventory.get_save_data():
+			if StringName(entry.get("id", &"")) == item_id \
+					and int(entry.get("count", 0)) > 0:
+				return true
+	return false
+
+## Выдаёт предмет, только если его ещё нет ни в хотбаре, ни в инвентаре.
+func ensure_item(item_id: StringName, amount: int = 1) -> void:
+	if has_item(item_id):
+		return
+	add_item(item_id, amount)
 
 
 # ---------------------------------------------------------------------------
