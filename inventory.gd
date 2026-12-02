@@ -113,6 +113,11 @@ func is_open() -> bool:
 func open() -> void:
 	if _is_open:
 		return
+	# Верстак и инвентарь одновременно не показываем.
+	var parent := get_parent()
+	var workbench_ui := parent.get_node_or_null("WorkbenchUI") if parent != null else null
+	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():
+		workbench_ui.close()
 	_is_open = true
 	_root.visible = true
 	_place_windows()
@@ -598,7 +603,7 @@ func _build_character_content(w: PanelWindow) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_craft_cards(parent: Control) -> void:
-	for recipe in CraftingDB.all():
+	for recipe in CraftingDB.inventory_recipes():
 		parent.add_child(_make_craft_card(recipe))
 
 
@@ -766,6 +771,16 @@ func _count_item(item_id: StringName) -> int:
 		if StringName(item.get("id", &"")) == item_id:
 			total += int(item.get("count", 0))
 	return total
+
+
+## Публичный счётчик для других интерфейсов (например, верстака).
+func count_item(item_id: StringName) -> int:
+	return _count_item(item_id)
+
+
+## Публичное списание для других интерфейсов. Возвращает true при успехе.
+func consume_item(item_id: StringName, amount: int) -> bool:
+	return _consume_item(item_id, amount)
 
 
 ## Тратит предмет из хотбара, затем из сетки. Возвращает true при успехе.

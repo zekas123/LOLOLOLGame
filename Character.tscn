@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://ctum0jwf2pjd" path="res://assets/character/character_rigged.glb" id="2_model"]
 [ext_resource type="PackedScene" path="res://Inventory.tscn" id="3_inventory"]
 [ext_resource type="PackedScene" path="res://Hotbar.tscn" id="4_hotbar"]
+[ext_resource type="PackedScene" path="res://WorkbenchUI.tscn" id="5_workbench_ui"]
 
 [sub_resource type="BoxShape3D" id="CharShape"]
 size = Vector3(0.6, 2, 0.6)
@@ -66,3 +67,5 @@ horizontal_alignment = 1
 [node name="Hotbar" parent="." instance=ExtResource("4_hotbar")]
 
 [node name="Inventory" parent="." instance=ExtResource("3_inventory")]
+
+[node name="WorkbenchUI" parent="." instance=ExtResource("5_workbench_ui")]

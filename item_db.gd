@@ -106,7 +106,7 @@ const ITEMS := {
 
 	# --- Инструменты ---
 	&"shovel": {
-		"name": "Лопата",
+		"name": "Каменная лопата",
 		"icon": preload("res://assets/tools/Shovel.png"),
 		"kind": "tool",
 		"max_stack": 1,
@@ -118,7 +118,7 @@ const ITEMS := {
 		},
 	},
 	&"pickaxe": {
-		"name": "Кирка",
+		"name": "Каменная кирка",
 		"icon": preload("res://assets/tools/Pickaxe.png"),
 		"kind": "tool",
 		"max_stack": 1,
@@ -130,7 +130,7 @@ const ITEMS := {
 		},
 	},
 	&"axe": {
-		"name": "Топор",
+		"name": "Каменный топор",
 		"icon": preload("res://assets/tools/axe.png"),
 		"kind": "tool",
 		"max_stack": 1,

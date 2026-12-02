@@ -76,6 +76,8 @@ const ItemDB := preload("res://item_db.gd")
 @onready var crosshair_dot: ColorRect = $CrosshairLayer/Dot
 @onready var hotbar: CanvasLayer = $Hotbar
 @onready var inventory: CanvasLayer = $Inventory
+@onready var workbench_ui: CanvasLayer = $WorkbenchUI
+@onready var hint_label: Label = $CrosshairLayer/Hint
 
 var chop_cooldown := 0.0
 var is_attacking := false
@@ -104,6 +106,9 @@ var _placement_result: Dictionary = {}
 var _placement_shape := BoxShape3D.new()
 var _placement_params := PhysicsShapeQueryParameters3D.new()
 var _terrain_cache: Node3D = null
+# Исходная подсказка внизу экрана: на время наведения на постройку
+# показываем контекстную, потом возвращаем эту.
+var _default_hint_text := ""
 
 # Переиспользуемые объекты запроса для коллизии камеры (не создаём каждый кадр).
 var _cam_probe_shape := SphereShape3D.new()
@@ -131,6 +136,8 @@ func _ready() -> void:
 	camera.fov = FOV_WALK
 	_apply_camera(CAM_SHOULDER_OFFSET)
 	_model_base_position = model.position
+	if hint_label != null:
+		_default_hint_text = hint_label.text
 
 	for anim_name in ["Idle", "Walking", "Running"]:
 		var a := anim.get_animation(anim_name)
@@ -229,16 +236,33 @@ func _physics_process(delta: float) -> void:
 	# воздействовать на цель (правильный инструмент / блок в руке).
 	var hovering_tree := false
 	var hovering_terrain := false
+	var hovering_structure := false
 	interaction_ray.force_raycast_update()
 	if interaction_ray.is_colliding():
 		var collider: Object = interaction_ray.get_collider()
 		if collider != null:
 			hovering_tree = collider.is_in_group("choppable_trees")
 			hovering_terrain = collider.is_in_group("voxel_terrain")
+			hovering_structure = collider.is_in_group("placed_structures")
+
+	# Контекстная подсказка внизу экрана.
+	if hint_label != null:
+		if _is_ui_open():
+			hint_label.text = _default_hint_text
+		elif hovering_structure:
+			var structure: Object = interaction_ray.get_collider()
+			var can_open := structure != null and structure.has_method("get_station_id")
+			hint_label.text = "ЛКМ — забрать" + (
+				" · ПКМ — открыть верстак" if can_open else "")
+		else:
+			hint_label.text = _default_hint_text
 
 	var active_id := _active_item_id()
 	var can_act := false
-	if hovering_tree:
+	if hovering_structure:
+		# Постройку можно забрать рукой или любым инструментом.
+		can_act = interaction_ray.get_collider().has_method("get_pickup_item_id")
+	elif hovering_tree:
 		can_act = ItemDB.is_tool_item(active_id) and ItemDB.tool_chops_trees(active_id)
 	elif hovering_terrain:
 		if ItemDB.is_block_item(active_id):
@@ -439,6 +463,10 @@ func _input(event: InputEvent) -> void:
 			return
 
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			# ПКМ по верстаку открывает его интерфейс, иначе — обычный прицел.
+			if mb.pressed and _try_open_workbench():
+				_rmb_held = false
+				return
 			_rmb_held = mb.pressed
 			return
 
@@ -460,7 +488,8 @@ func _input(event: InputEvent) -> void:
 					target_zoom = clampf(target_zoom + CAM_ZOOM_STEP, CAM_DISTANCE_MIN, CAM_DISTANCE_MAX)
 		return
 
-	if event.is_action_pressed("ui_cancel") and not _is_ui_open():
+	if event.is_action_pressed("ui_cancel") and not _is_ui_open() \
+			and not get_viewport().is_input_handled():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	# Alt — временно освобождает мышь для кликов по кнопкам интерфейса.
@@ -578,6 +607,14 @@ func try_place(block_type: int) -> bool:
 func _handle_lmb() -> void:
 	if _is_ui_open():
 		return
+	# Постройку (верстак) забираем до логики инструментов: сработает и с
+	# пустой рукой, и с любым инструментом.
+	interaction_ray.force_raycast_update()
+	if interaction_ray.is_colliding():
+		var target = interaction_ray.get_collider()
+		if target != null and target.is_in_group("placed_structures"):
+			_pickup_structure(target)
+			return
 	var item_id := _active_item_id()
 	if item_id == &"":
 		return # без инструмента/блока ломать нечем
@@ -591,6 +628,60 @@ func _handle_lmb() -> void:
 		return
 	if ItemDB.is_tool_item(item_id):
 		_use_tool(item_id)
+
+## Забирает установленную постройку обратно в инвентарь.
+## Сначала выдаёт предмет и только потом удаляет объект: если инвентарь полон,
+## верстак остаётся стоять.
+func _pickup_structure(target: Object) -> bool:
+	if target == null or not (target is Node):
+		return false
+	var node := target as Node
+	if not node.is_in_group("placed_structures"):
+		return false
+	if not node.has_method("get_pickup_item_id"):
+		return false
+	var item_id := StringName(node.call("get_pickup_item_id"))
+	if item_id == &"" or not ItemDB.has(item_id):
+		return false
+	if hotbar == null or not hotbar.has_method("add_item"):
+		return false
+	if not hotbar.add_item(item_id, 1):
+		return false
+
+	var point: Vector3 = global_position
+	if target is Node3D:
+		point = (target as Node3D).global_position
+	if interaction_ray != null and interaction_ray.is_colliding():
+		point = interaction_ray.get_collision_point()
+	_face_point(point)
+	_play_attack()
+
+	# Убираем из группы и отключаем коллизию сразу, чтобы повторный клик
+	# в том же кадре не выдал второй предмет.
+	node.remove_from_group("placed_structures")
+	if node is CollisionObject3D:
+		var body := node as CollisionObject3D
+		body.collision_layer = 0
+		body.collision_mask = 0
+	node.queue_free()
+	return true
+
+## ПКМ по верстаку открывает интерфейс крафта. Возвращает true, если открыли.
+func _try_open_workbench() -> bool:
+	if workbench_ui == null or not workbench_ui.has_method("open"):
+		return false
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var target = interaction_ray.get_collider()
+	if target == null or not target.is_in_group("placed_structures"):
+		return false
+	if not target.has_method("get_station_id"):
+		return false
+	if StringName(target.call("get_station_id")) != &"workbench":
+		return false
+	workbench_ui.open()
+	return true
 
 ## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
 func _active_item_id() -> StringName:
@@ -812,12 +903,14 @@ func _get_terrain() -> Node3D:
 	_terrain_cache = scene.get_node_or_null("VoxelTerrain") as Node3D
 	return _terrain_cache
 
-## Открыт ли какой-нибудь игровой интерфейс (инвентарь). Пока открыт —
-## копать, ставить и прицеливаться нельзя, но бегать можно.
+## Открыт ли какой-нибудь игровой интерфейс (инвентарь или верстак). Пока
+## открыт — копать, ставить и прицеливаться нельзя, но бегать можно.
 func _is_ui_open() -> bool:
-	if inventory == null:
-		return false
-	return inventory.has_method("is_open") and inventory.is_open()
+	if inventory != null and inventory.has_method("is_open") and inventory.is_open():
+		return true
+	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():
+		return true
+	return false
 
 func _face_point(point: Vector3) -> void:
 	# Поворачиваем персонажа лицом к точке удара перед анимацией.
