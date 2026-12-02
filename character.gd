@@ -47,6 +47,15 @@ const RAY_LENGTH := 900.0       # Дальность луча взаимодей
 const ATTACK_SPEED := 2.0        # Множитель скорости проигрывания анимации удара
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
 
+# --- Удар по дереву пустой рукой ---
+const HAND_STICK_CHANCE := 0.1    # Шанс выбить палку за один удар рукой
+const HAND_PUNCH_COOLDOWN := 0.45 # Пауза между ударами рукой
+
+# --- Палка по камню ---
+const STICK_PEBBLE_CHANCE := 0.1  # Шанс выбить камушек за удар палкой
+const STICK_BREAK_CHANCE := 0.3   # Шанс, что палка сломается за удар
+const STICK_HIT_COOLDOWN := 0.45  # Пауза между ударами палкой
+
 # --- Воксели и предметы ---
 # Типы совпадают с voxel_terrain.gd: 0 — воздух, дальше блоки.
 const AIR := 0
@@ -109,6 +118,8 @@ var _terrain_cache: Node3D = null
 # Исходная подсказка внизу экрана: на время наведения на постройку
 # показываем контекстную, потом возвращаем эту.
 var _default_hint_text := ""
+# Свой генератор для шанса палки: не зависит от других randf() в игре.
+var _hand_rng := RandomNumberGenerator.new()
 
 # Переиспользуемые объекты запроса для коллизии камеры (не создаём каждый кадр).
 var _cam_probe_shape := SphereShape3D.new()
@@ -117,6 +128,7 @@ var _cam_probe_params := PhysicsShapeQueryParameters3D.new()
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	interaction_ray.target_position = Vector3(0, 0, -RAY_LENGTH)
+	_hand_rng.randomize()
 
 	# Риг камеры: пивот на уровне головы. Сбрасываем масштаб 120, который
 	# персонаж наследует от корня сцены, иначе все смещения камеры умножаются.
@@ -254,6 +266,16 @@ func _physics_process(delta: float) -> void:
 			var can_open := structure != null and structure.has_method("get_station_id")
 			hint_label.text = "ЛКМ — забрать" + (
 				" · ПКМ — открыть верстак" if can_open else "")
+		elif hovering_tree and _active_item_id() == &"":
+			hint_label.text = "ЛКМ — ударить дерево · шанс палки 10%"
+		elif hovering_terrain and _active_item_id() == &"stick":
+			var _hit_normal := interaction_ray.get_collision_normal()
+			var _hit_point := interaction_ray.get_collision_point()
+			var _voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(_hit_point, _hit_normal)
+			if _voxel_type == STONE:
+				hint_label.text = "ЛКМ — бить камень палкой · шанс камушка 10%"
+			else:
+				hint_label.text = _default_hint_text
 		else:
 			hint_label.text = _default_hint_text
 
@@ -263,7 +285,9 @@ func _physics_process(delta: float) -> void:
 		# Постройку можно забрать рукой или любым инструментом.
 		can_act = interaction_ray.get_collider().has_method("get_pickup_item_id")
 	elif hovering_tree:
-		can_act = ItemDB.is_tool_item(active_id) and ItemDB.tool_chops_trees(active_id)
+		# Дерево можно рубить топором или бить пустой рукой ради палки.
+		can_act = active_id == &"" or (
+			ItemDB.is_tool_item(active_id) and ItemDB.tool_chops_trees(active_id))
 	elif hovering_terrain:
 		if ItemDB.is_block_item(active_id):
 			can_act = true
@@ -276,7 +300,7 @@ func _physics_process(delta: float) -> void:
 			can_act = ItemDB.tool_can_mine_voxel(active_id, voxel_type)
 	crosshair_dot.color = Color(1.0, 0.35, 0.35) if can_act else Color(1, 1, 1, 0.85)
 
-	# Удержание ЛКМ: автоповтор только для рубки дерева подходящим инструментом.
+	# Удержание ЛКМ: автоповтор для рубки дерева топором и для ударов рукой.
 	# Копка террейна и постановка блоков — по одному нажатию (см. _input).
 	chop_cooldown -= delta
 	var lmb_held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -285,6 +309,15 @@ func _physics_process(delta: float) -> void:
 		if tool_id != &"" and ItemDB.tool_chops_trees(tool_id):
 			_use_tool(tool_id)
 			chop_cooldown = ItemDB.tool_cooldown(tool_id)
+		elif _active_item_id() == &"":
+			_punch_tree(interaction_ray.get_collider())
+	elif hovering_terrain and lmb_held and not _is_ui_open() and chop_cooldown <= 0.0:
+		if _active_item_id() == &"stick":
+			var _hit_normal := interaction_ray.get_collision_normal()
+			var _hit_point := interaction_ray.get_collision_point()
+			var _voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(_hit_point, _hit_normal)
+			if _voxel_type == STONE:
+				_hit_stone_with_stick(interaction_ray.get_collider())
 
 ## Готовое решение шага вверх на test_move (адаптировано под Jolt).
 ## Проверяем траекторию «вверх → вперёд → вниз» и поднимаем тело по Y.
@@ -603,7 +636,7 @@ func try_place(block_type: int) -> bool:
 # ЛКМ: универсальное действие — блок ставим, инструментом добываем
 # ---------------------------------------------------------------------------
 
-## Рука пустая — ничего не ломаем. Блок в руке — ставим. Инструмент — применяем.
+## Рука пустая — бьём дерево (шанс палки). Блок в руке — ставим. Инструмент — применяем.
 func _handle_lmb() -> void:
 	if _is_ui_open():
 		return
@@ -615,6 +648,20 @@ func _handle_lmb() -> void:
 		if target != null and target.is_in_group("placed_structures"):
 			_pickup_structure(target)
 			return
+		# Пустой рукой можно ударить дерево и с шансом выбить палку.
+		if target != null and target.is_in_group("choppable_trees") \
+				and _active_item_id() == &"":
+			_punch_tree(target)
+			return
+		# Падкой можно бить камень (шанс камушка, шанс поломки палки).
+		if target != null and target.is_in_group("voxel_terrain") \
+				and _active_item_id() == &"stick":
+			var _hit_normal := interaction_ray.get_collision_normal()
+			var _hit_point := interaction_ray.get_collision_point()
+			var _voxel_type: int = target.get_voxel_type_at(_hit_point, _hit_normal)
+			if _voxel_type == STONE:
+				_hit_stone_with_stick(target)
+				return
 	var item_id := _active_item_id()
 	if item_id == &"":
 		return # без инструмента/блока ломать нечем
@@ -628,6 +675,58 @@ func _handle_lmb() -> void:
 		return
 	if ItemDB.is_tool_item(item_id):
 		_use_tool(item_id)
+
+## Удар по дереву пустой рукой. Дерево не ломается — только трясётся,
+## а с шансом HAND_STICK_CHANCE из него падает палка прямо в инвентарь.
+func _punch_tree(target: Object) -> bool:
+	if target == null or not (target is Node):
+		return false
+	var node := target as Node
+	if not node.is_in_group("choppable_trees"):
+		return false
+	if is_attacking or _is_ui_open() or chop_cooldown > 0.0:
+		return false
+
+	_face_point(interaction_ray.get_collision_point())
+	_play_attack()
+	chop_cooldown = HAND_PUNCH_COOLDOWN
+
+	if _hand_rng.randf() < HAND_STICK_CHANCE:
+		if hotbar != null and hotbar.has_method("add_item"):
+			hotbar.add_item(&"stick", 1)
+	return true
+
+## Удар палкой по камню. С шансом STICK_PEBBLE_CHANCE выбивает камушек,
+## с шансом STICK_BREAK_CHANCE палка ломается и исчезает из хотбара.
+func _hit_stone_with_stick(target: Object) -> bool:
+	if target == null or not (target is Node):
+		return false
+	if is_attacking or _is_ui_open() or chop_cooldown > 0.0:
+		return false
+
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var hit_normal := interaction_ray.get_collision_normal()
+	var hit_point := interaction_ray.get_collision_point()
+	var voxel_type: int = target.get_voxel_type_at(hit_point, hit_normal)
+	if voxel_type != STONE:
+		return false
+
+	_face_point(hit_point)
+	_play_attack()
+	chop_cooldown = STICK_HIT_COOLDOWN
+
+	# Шанс выбить камушек.
+	if _hand_rng.randf() < STICK_PEBBLE_CHANCE:
+		if hotbar != null and hotbar.has_method("add_item"):
+			hotbar.add_item(&"pebble", 1)
+
+	# Шанс поломки палки.
+	if _hand_rng.randf() < STICK_BREAK_CHANCE:
+		_consume_selected_item()
+
+	return true
 
 ## Забирает установленную постройку обратно в инвентарь.
 ## Сначала выдаёт предмет и только потом удаляет объект: если инвентарь полон,

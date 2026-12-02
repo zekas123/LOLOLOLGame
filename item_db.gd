@@ -57,6 +57,18 @@ const ITEMS := {
 		"block_type": 4, # WOOD
 	},
 
+	# --- Палки (материал для крафта, выбивается из деревьев рукой) ---
+	&"stick": {
+		"name": "Палка",
+		"icon": preload("res://assets/items/stick.png"),
+		"kind": "material",
+	},
+	&"pebble": {
+		"name": "Камушек",
+		"icon": preload("res://assets/items/Pebble.png"),
+		"kind": "material",
+	},
+
 	# --- Руды (материалы, добываются киркой) ---
 	&"coal": {
 		"name": "Уголь",

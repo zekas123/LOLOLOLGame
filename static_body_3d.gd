@@ -1,10 +1,17 @@
 extends StaticBody3D
-## Дерево: держит несколько ударов, затем падает и отдаёт древесину в хотбар.
+## Дерево: два состояния — целое дерево и пень.
+## Состояние 1: целое дерево (здоровье max_health). При срубании отдаёт древесину,
+## обрезается под корень (оставляя 15% высоты) и переходит в состояние 2 — пень.
+## Состояние 2: пень (здоровье 1). Ещё один удар удаляет пень полностью.
 
 const WOOD_DROP := 10
+# Остаточная высота пня в долях от исходной (0.15 = 15%).
+const STUMP_HEIGHT := 0.15
 
 @export var max_health: int = 3
 var current_health: int
+# 1 = целое дерево, 2 = пень.
+var tree_state: int = 1
 
 func _ready() -> void:
 	current_health = max_health
@@ -23,8 +30,23 @@ func take_damage(amount: int = 1) -> void:
 		chop_down()
 
 func chop_down() -> void:
-	_give_wood(WOOD_DROP)
-	get_parent().queue_free()
+	if tree_state == 1:
+		# Первый сруб: отдаём древесину и обрезаем дерево под пень.
+		_give_wood(WOOD_DROP)
+		_cut_to_stump()
+		tree_state = 2
+		current_health = 1 # пень ломается одним ударом
+	else:
+		# Пень: удаляем полностью.
+		_give_wood(int(WOOD_DROP / 2))
+		get_parent().queue_free()
+
+## Обрезает дерево под пень: оставляет только STUMP_HEIGHT от высоты.
+func _cut_to_stump() -> void:
+	var parent_tree = get_parent()
+	if parent_tree is Node3D:
+		var s = parent_tree.scale
+		parent_tree.scale = Vector3(s.x, STUMP_HEIGHT, s.z)
 
 ## Отдаёт древесину в хотбар игрока (он живёт в другом поддереве сцены).
 func _give_wood(amount: int) -> void:

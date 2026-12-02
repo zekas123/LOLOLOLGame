@@ -7,7 +7,7 @@ extends RefCounted
 ##     "id": &"уникальный_id",          # id самого рецепта
 ##     "result": &"item_id",            # что получится (id из item_db.gd)
 ##     "amount": 1,                     # сколько получится за раз
-##     "ingredients": {&"wood": 1},     # что потратится: {id: количество}
+##     "ingredients": {&"stick": 1},     # что потратится: {id: количество}
 ##     "success_chance": 0.9,           # шанс успеха 0..1
 ##     "craft_time": 1.5,               # сколько секунд идёт создание
 ##     "station": &"inventory",         # где крафтить: "inventory" | "workbench"
@@ -25,7 +25,7 @@ const RECIPES := [
 		"id": &"workbench",
 		"result": &"workbench",
 		"amount": 1,
-		"ingredients": {&"wood": 1, &"stone": 1},
+		"ingredients": {&"stick": 1, &"stone": 1},
 		"success_chance": 0.9,
 		"craft_time": 1.5,
 		"station": &"inventory",
@@ -36,7 +36,7 @@ const RECIPES := [
 		"id": &"shovel",
 		"result": &"shovel",
 		"amount": 1,
-		"ingredients": {&"wood": 1, &"stone": 1},
+		"ingredients": {&"stick": 1, &"stone": 1},
 		"success_chance": 0.9, # каменная лопата — 90%
 		"craft_time": 1.5,
 		"station": &"workbench",
@@ -45,7 +45,7 @@ const RECIPES := [
 		"id": &"axe",
 		"result": &"axe",
 		"amount": 1,
-		"ingredients": {&"wood": 1, &"stone": 1},
+		"ingredients": {&"stick": 1, &"stone": 1},
 		"success_chance": 0.7, # каменный топор — 70%
 		"craft_time": 1.5,
 		"station": &"workbench",
@@ -54,7 +54,7 @@ const RECIPES := [
 		"id": &"pickaxe",
 		"result": &"pickaxe",
 		"amount": 1,
-		"ingredients": {&"wood": 1, &"stone": 1},
+		"ingredients": {&"stick": 1, &"stone": 1},
 		"success_chance": 0.5, # каменная кирка — 50%
 		"craft_time": 1.5,
 		"station": &"workbench",
