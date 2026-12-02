@@ -1144,7 +1144,7 @@ func _set_hotbar_hud_visible(value: bool) -> void:
 	if _hotbar != null and _hotbar.has_method("set_hud_visible"):
 		_hotbar.set_hud_visible(value)
 
-func _on_hotbar_slot_gui_input(event: InputEvent, index: int) -> void:
+func _on_hotbar_slot_gui_input(index: int, event: InputEvent) -> void:
 	if not (event is InputEventMouseButton):
 		return
 	var mb := event as InputEventMouseButton

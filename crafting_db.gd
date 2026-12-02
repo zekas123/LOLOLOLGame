@@ -30,6 +30,15 @@ const RECIPES := [
 		"craft_time": 1.5,
 		"station": &"inventory",
 	},
+	{
+		"id": &"sawmill",
+		"result": &"sawmill",
+		"amount": 1,
+		"ingredients": {&"axe": 1, &"log": 4},
+		"success_chance": 1.0,
+		"craft_time": 1.5,
+		"station": &"inventory",
+	},
 
 	# --- Крафт на верстаке ---
 	{
@@ -59,6 +68,46 @@ const RECIPES := [
 		"craft_time": 1.5,
 		"station": &"workbench",
 	},
+	{
+		"id": &"grindstone",
+		"result": &"grindstone",
+		"amount": 1,
+		"ingredients": {&"stone": 1, &"pebble": 4},
+		"success_chance": 1.0, # шлифовальный станок — 100%
+		"craft_time": 1.5,
+		"station": &"workbench",
+	},
+
+	# --- Крафт на пилораме ---
+	{
+		"id": &"log_to_sticks",
+		"result": &"stick",
+		"amount": 3,
+		"ingredients": {&"log": 1},
+		"success_chance": 1.0,
+		"craft_time": 2.0,
+		"station": &"sawmill",
+	},
+	{
+		"id": &"log_to_boards",
+		"result": &"boards",
+		"amount": 1,
+		"ingredients": {&"log": 1},
+		"success_chance": 1.0,
+		"craft_time": 2.0,
+		"station": &"sawmill",
+	},
+
+	# --- Крафт на шлифовальном станке ---
+	{
+		"id": &"stone_to_pebbles",
+		"result": &"pebble",
+		"amount": 1,
+		"ingredients": {&"stone": 1},
+		"success_chance": 1.0,
+		"craft_time": 1.5,
+		"station": &"grindstone",
+	},
 ]
 
 
@@ -82,7 +131,13 @@ static func _for_station(station: StringName) -> Array:
 			result.append(recipe)
 	return result
 
-## Найти рецепт по id (пустой словарь, если не найден).
+## Рецепты, которые показываются в интерфейсе пилорамы.
+static func sawmill_recipes() -> Array:
+	return _for_station(&"sawmill")
+
+## Рецепты, которые показываются в интерфейсе шлифовального станка.
+static func grindstone_recipes() -> Array:
+	return _for_station(&"grindstone")
 static func find(id: StringName) -> Dictionary:
 	for recipe in RECIPES:
 		if recipe.get("id", &"") == id:

@@ -86,6 +86,8 @@ const ItemDB := preload("res://item_db.gd")
 @onready var hotbar: CanvasLayer = $Hotbar
 @onready var inventory: CanvasLayer = $Inventory
 @onready var workbench_ui: CanvasLayer = $WorkbenchUI
+@onready var sawmill_ui: CanvasLayer = $SawmillUI
+@onready var grindstone_ui: CanvasLayer = $GrindstoneUI
 @onready var hint_label: Label = $CrosshairLayer/Hint
 
 var chop_cooldown := 0.0
@@ -264,8 +266,15 @@ func _physics_process(delta: float) -> void:
 		elif hovering_structure:
 			var structure: Object = interaction_ray.get_collider()
 			var can_open := structure != null and structure.has_method("get_station_id")
+			var station_id := ""
+			if can_open:
+				station_id = String(structure.call("get_station_id"))
 			hint_label.text = "ЛКМ — забрать" + (
-				" · ПКМ — открыть верстак" if can_open else "")
+				" · ПКМ — открыть верстак" if station_id == "workbench" else "")
+			hint_label.text = hint_label.text + (
+				" · ПКМ — открыть пилораму" if station_id == "sawmill" else "")
+			hint_label.text = hint_label.text + (
+				" · ПКМ — открыть шлифовальный станок" if station_id == "grindstone" else "")
 		elif hovering_tree and _active_item_id() == &"":
 			hint_label.text = "ЛКМ — ударить дерево · шанс палки 10%"
 		elif hovering_terrain and _active_item_id() == &"stick":
@@ -498,6 +507,14 @@ func _input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			# ПКМ по верстаку открывает его интерфейс, иначе — обычный прицел.
 			if mb.pressed and _try_open_workbench():
+				_rmb_held = false
+				return
+			# ПКМ по пилораме открывает её интерфейс.
+			if mb.pressed and _try_open_sawmill():
+				_rmb_held = false
+				return
+			# ПКМ по шлифовальному станку открывает его интерфейс.
+			if mb.pressed and _try_open_grindstone():
 				_rmb_held = false
 				return
 			_rmb_held = mb.pressed
@@ -782,6 +799,40 @@ func _try_open_workbench() -> bool:
 	workbench_ui.open()
 	return true
 
+## ПКМ по пилораме открывает интерфейс переработки бревен. Возвращает true, если открыли.
+func _try_open_sawmill() -> bool:
+	if sawmill_ui == null or not sawmill_ui.has_method("open"):
+		return false
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var target = interaction_ray.get_collider()
+	if target == null or not target.is_in_group("placed_structures"):
+		return false
+	if not target.has_method("get_station_id"):
+		return false
+	if StringName(target.call("get_station_id")) != &"sawmill":
+		return false
+	sawmill_ui.open()
+	return true
+
+## ПКМ по шлифовальному станку открывает интерфейс переработки камушков. Возвращает true, если открыли.
+func _try_open_grindstone() -> bool:
+	if grindstone_ui == null or not grindstone_ui.has_method("open"):
+		return false
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var target = interaction_ray.get_collider()
+	if target == null or not target.is_in_group("placed_structures"):
+		return false
+	if not target.has_method("get_station_id"):
+		return false
+	if StringName(target.call("get_station_id")) != &"grindstone":
+		return false
+	grindstone_ui.open()
+	return true
+
 ## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
 func _active_item_id() -> StringName:
 	if hotbar == null or not hotbar.has_method("get_item"):
@@ -1008,6 +1059,10 @@ func _is_ui_open() -> bool:
 	if inventory != null and inventory.has_method("is_open") and inventory.is_open():
 		return true
 	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():
+		return true
+	if sawmill_ui != null and sawmill_ui.has_method("is_open") and sawmill_ui.is_open():
+		return true
+	if grindstone_ui != null and grindstone_ui.has_method("is_open") and grindstone_ui.is_open():
 		return true
 	return false
 

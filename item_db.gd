@@ -63,6 +63,16 @@ const ITEMS := {
 		"icon": preload("res://assets/items/stick.png"),
 		"kind": "material",
 	},
+	&"log": {
+		"name": "Бревно",
+		"icon": preload("res://assets/items/wood.png"),
+		"kind": "material",
+	},
+	&"boards": {
+		"name": "Доски",
+		"icon": preload("res://assets/items/boards.png"),
+		"kind": "material",
+	},
 	&"pebble": {
 		"name": "Камушек",
 		"icon": preload("res://assets/items/Pebble.png"),
@@ -114,6 +124,22 @@ const ITEMS := {
 		"max_stack": 99,
 		"scene": "res://Workbench.tscn",
 		"place_size": Vector3(90.0, 98.0, 108.0),
+	},
+	&"sawmill": {
+		"name": "Пилорама",
+		"icon": preload("res://assets/items/workbench.png"),
+		"kind": "placeable",
+		"max_stack": 99,
+		"scene": "res://Sawmill.tscn",
+		"place_size": Vector3(400.0, 400.0, 480.0),
+	},
+	&"grindstone": {
+		"name": "Шлифовальный станок",
+		"icon": preload("res://assets/items/workbench.png"),
+		"kind": "placeable",
+		"max_stack": 99,
+		"scene": "res://Grindstone.tscn",
+		"place_size": Vector3(100.0, 100.0, 120.0),
 	},
 
 	# --- Инструменты ---

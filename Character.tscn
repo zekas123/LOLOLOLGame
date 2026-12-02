@@ -5,6 +5,8 @@
 [ext_resource type="PackedScene" path="res://Inventory.tscn" id="3_inventory"]
 [ext_resource type="PackedScene" path="res://Hotbar.tscn" id="4_hotbar"]
 [ext_resource type="PackedScene" path="res://WorkbenchUI.tscn" id="5_workbench_ui"]
+[ext_resource type="PackedScene" path="res://SawmillUI.tscn" id="6_sawmill_ui"]
+[ext_resource type="PackedScene" path="res://GrindstoneUI.tscn" id="7_grindstone_ui"]
 
 [sub_resource type="BoxShape3D" id="CharShape"]
 size = Vector3(0.6, 2, 0.6)
@@ -69,3 +71,7 @@ horizontal_alignment = 1
 [node name="Inventory" parent="." instance=ExtResource("3_inventory")]
 
 [node name="WorkbenchUI" parent="." instance=ExtResource("5_workbench_ui")]
+
+[node name="SawmillUI" parent="." instance=ExtResource("6_sawmill_ui")]
+
+[node name="GrindstoneUI" parent="." instance=ExtResource("7_grindstone_ui")]

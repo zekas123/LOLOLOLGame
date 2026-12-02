@@ -42,6 +42,10 @@ func _ready() -> void:
 	add_item(&"pickaxe", 1)
 	add_item(&"shovel", 1)
 	add_item(&"axe", 1)
+	# Все станки сразу в наличии:
+	add_item(&"workbench", 1)
+	add_item(&"sawmill", 1)
+	add_item(&"grindstone", 1)
 
 
 # ---------------------------------------------------------------------------
@@ -249,8 +253,10 @@ func save_inventory_to_file() -> void:
 func load_inventory_from_save() -> void:
 	var file = FileAccess.open("user://inventory_save.json", FileAccess.READ)
 	if file == null:
-		# Сохранения ещё нет — просто гарантируем стартовый верстак.
+		# Сохранения ещё нет — гарантируем все станки.
 		ensure_item(&"workbench", 1)
+		ensure_item(&"sawmill", 1)
+		ensure_item(&"grindstone", 1)
 		return
 	var json_str = file.get_line()
 	file.close()
@@ -277,6 +283,8 @@ func load_inventory_from_save() -> void:
 
 	# Верстак должен быть всегда: если в сохранении его не было — выдаём.
 	ensure_item(&"workbench", 1)
+	ensure_item(&"sawmill", 1)
+	ensure_item(&"grindstone", 1)
 
 ## Есть ли предмет в хотбаре или в сетке инвентаря.
 func has_item(item_id: StringName) -> bool:
