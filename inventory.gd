@@ -19,6 +19,7 @@ const HOTBAR_GAP := 8
 
 const HotbarSlot := preload("res://hotbar_slot.gd")
 const ItemDB := preload("res://item_db.gd")
+const CraftingDB := preload("res://crafting_db.gd")
 
 const CHAR_WINDOW_SIZE := Vector2(380.0, 566.0)
 const INV_WINDOW_SIZE := Vector2(620.0, 566.0)
@@ -48,6 +49,7 @@ var _hotbar: Node
 var _hotbar_slots: Array[Panel] = []
 var _active_hotbar := 0
 var _inv_scroll: ScrollContainer
+var _craft_scroll: ScrollContainer
 
 # Состояние перетаскивания предмета по слотам инвентаря.
 var _drag_index := -1
@@ -56,16 +58,49 @@ var _drag_source := ""          # "hotbar" | "inventory"
 var _drag_offset := Vector2.ZERO
 var _drag_icon: TextureRect
 
+# --- Крафт ---
+var _craft_cards: Array[Dictionary] = []
+var _craft_status: Label
+var _craft_overlay: Control
+var _craft_confirm_label: Label
+var _craft_confirm_info: Label
+var _craft_pending: Dictionary = {}
+var _craft_busy := false
+var _craft_recipe_id: StringName = &""
+var _craft_time_left := 0.0
+var _craft_time_total := 0.0
+var _craft_progress: ProgressBar
+var _craft_status_timer := 0.0
+var _craft_rng := RandomNumberGenerator.new()
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
+	_craft_rng.randomize()
 	_build()
 	_ensure_grid_items()
 	for i in _grid_items.size():
 		_refresh_grid_slot(i)
 	_bind_hotbar()
+	_refresh_craft_cards()
 	_root.visible = false
+
+## Тикает прогресс крафта. Работает и при закрытом инвентаре, чтобы
+## начатое создание не пропадало.
+func _process(delta: float) -> void:
+	if _craft_busy:
+		_craft_time_left -= delta
+		if _craft_progress != null:
+			_craft_progress.value = 100.0 * clampf(
+				1.0 - _craft_time_left / maxf(_craft_time_total, 0.001), 0.0, 1.0)
+		if _craft_time_left <= 0.0:
+			_finish_craft()
+
+	if _craft_status_timer > 0.0:
+		_craft_status_timer -= delta
+		if _craft_status_timer <= 0.0 and _craft_status != null:
+			_craft_status.text = ""
 
 
 # ---------------------------------------------------------------------------
@@ -81,11 +116,15 @@ func open() -> void:
 	_is_open = true
 	_root.visible = true
 	_place_windows()
+	_refresh_craft_cards()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# В окне есть тот же ряд слотов — HUD на время прячем.
 	_set_hotbar_hud_visible(false)
 
 func close() -> void:
+	if _craft_overlay != null:
+		_craft_overlay.visible = false
+	_craft_pending = {}
 	if not _is_open:
 		_root.visible = false
 		_set_hotbar_hud_visible(true)
@@ -184,6 +223,7 @@ func add_item_to_grid(item_id: StringName, amount: int) -> int:
 		_refresh_grid_slot(i)
 		left -= add
 
+	_refresh_craft_cards()
 	return left
 
 ## Содержимое слота сетки (копия).
@@ -232,6 +272,7 @@ func load_save_data(data: Array) -> void:
 			if id != &"" and count > 0:
 				_grid_items[i] = {"id": id, "count": count}
 				_refresh_grid_slot(i)
+	_refresh_craft_cards()
 
 ## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
 func _clear_grid_slot(index: int) -> void:
@@ -261,14 +302,23 @@ func _input(event: InputEvent) -> void:
 			return
 
 	# Колесико мыши — скролл инвентаря
-	if _is_open and event is InputEventMouseButton:
-		match event.button_index:
+	if _is_open and event is InputEventMouseButton and not _is_craft_confirm_open():
+		var mb_wheel := event as InputEventMouseButton
+		match mb_wheel.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
-				if _inv_scroll != null:
+				if _craft_scroll != null \
+					and _craft_scroll.get_global_rect().has_point(mb_wheel.position):
+					_craft_scroll.scroll_vertical -= 40
+					get_viewport().set_input_as_handled()
+				elif _inv_scroll != null:
 					_inv_scroll.scroll_vertical -= 60
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
-				if _inv_scroll != null:
+				if _craft_scroll != null \
+					and _craft_scroll.get_global_rect().has_point(mb_wheel.position):
+					_craft_scroll.scroll_vertical += 40
+					get_viewport().set_input_as_handled()
+				elif _inv_scroll != null:
 					_inv_scroll.scroll_vertical += 60
 					get_viewport().set_input_as_handled()
 
@@ -279,9 +329,8 @@ func _input(event: InputEvent) -> void:
 		return
 
 	# Начало перетаскивания при нажатии ЛКМ на слоте (проверяем все слоты
-	# Начало перетаскивания при нажатии ЛКМ на слоте (проверяем все слоты
 	# через get_global_rect, чтобы не зависеть от того, какой слот получил событие).
-	if _is_open and event is InputEventMouseButton:
+	if _is_open and event is InputEventMouseButton and not _is_craft_confirm_open():
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
 			# Проверяем слоты сетки инвентаря (используем screen_position для консистентности с event.position).
@@ -336,7 +385,7 @@ func _input(event: InputEvent) -> void:
 
 	# Завершение перетаскивания при отпускании ЛКМ (обрабатываем здесь,
 	# т.к. нужно проверить все возможные целевые слоты через get_global_rect).
-	if _is_open and event is InputEventMouseButton:
+	if _is_open and event is InputEventMouseButton and not _is_craft_confirm_open():
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _drag_index >= 0:
 			var grid_target := _find_slot_under_cursor(mb.position)
@@ -400,6 +449,7 @@ func _input(event: InputEvent) -> void:
 			_drag_item = {}
 			_drag_icon.visible = false
 			_drag_icon.texture = null
+			_refresh_craft_cards()
 			get_viewport().set_input_as_handled()
 			return
 
@@ -411,7 +461,10 @@ func _input(event: InputEvent) -> void:
 			return
 
 	if _is_open and event.is_action_pressed("ui_cancel"):
-		close()
+		if _is_craft_confirm_open():
+			_cancel_craft_confirm()
+		else:
+			close()
 		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
@@ -475,15 +528,46 @@ func _build_character_content(w: PanelWindow) -> void:
 	col.add_child(margin)
 
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
+	body.add_theme_constant_override("separation", 8)
 	margin.add_child(body)
 
 	# Пустая область под превью персонажа.
 	var preview := Panel.new()
-	preview.custom_minimum_size = Vector2(0.0, 190.0)
-	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview.custom_minimum_size = Vector2(0.0, 140.0)
 	preview.add_theme_stylebox_override("panel", _box(DARK_BG, PANEL_BORDER, 4, 1))
 	body.add_child(preview)
+
+	# --- Крафт: карточки рецептов из crafting_db.gd ---
+	var craft_label := Label.new()
+	craft_label.text = "КРАФТ"
+	craft_label.add_theme_font_size_override("font_size", 12)
+	craft_label.add_theme_color_override("font_color", MUTED)
+	body.add_child(craft_label)
+
+	# Список в скролле: рецептов может быть сколько угодно, окно не растянется.
+	var craft_scroll := ScrollContainer.new()
+	craft_scroll.name = "CraftScroll"
+	craft_scroll.custom_minimum_size = Vector2(0.0, 82.0)
+	craft_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	craft_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(craft_scroll)
+	_craft_scroll = craft_scroll
+
+	var craft_list := VBoxContainer.new()
+	craft_list.name = "CraftList"
+	craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft_list.add_theme_constant_override("separation", 6)
+	craft_scroll.add_child(craft_list)
+	_build_craft_cards(craft_list)
+
+	_craft_status = Label.new()
+	_craft_status.name = "CraftStatus"
+	_craft_status.custom_minimum_size = Vector2(0.0, 18.0)
+	_craft_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_craft_status.add_theme_font_size_override("font_size", 12)
+	_craft_status.add_theme_color_override("font_color", MUTED)
+	_craft_status.text = ""
+	body.add_child(_craft_status)
 
 	var equip_label := Label.new()
 	equip_label.text = "СНАРЯЖЕНИЕ · ХОТБАР"
@@ -506,12 +590,398 @@ func _build_character_content(w: PanelWindow) -> void:
 		equip_row.add_child(slot)
 		_hotbar_slots.append(slot)
 
-	# Пустая область под будущее меню (дом, транспорт, настройки и т.п.).
-	var menu := Panel.new()
-	menu.custom_minimum_size = Vector2(0.0, 120.0)
-	menu.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu.add_theme_stylebox_override("panel", _box(DARK_BG, PANEL_BORDER, 4, 1))
-	body.add_child(menu)
+	_build_craft_confirm_overlay(w)
+
+
+# ---------------------------------------------------------------------------
+# Крафт: карточки, подтверждение, процесс
+# ---------------------------------------------------------------------------
+
+func _build_craft_cards(parent: Control) -> void:
+	for recipe in CraftingDB.all():
+		parent.add_child(_make_craft_card(recipe))
+
+
+func _make_craft_card(recipe: Dictionary) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(0.0, 78.0)
+	card.add_theme_stylebox_override("panel", _box(SLOT_BG, SLOT_BORDER, 5, 1))
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 7)
+	margin.add_theme_constant_override("margin_bottom", 7)
+	card.add_child(margin)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	margin.add_child(col)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	col.add_child(row)
+
+	# Фон иконки: серый, а при достатке ресурсов — чуть зелёный.
+	var icon_bg := Panel.new()
+	icon_bg.custom_minimum_size = Vector2(50.0, 50.0)
+	icon_bg.add_theme_stylebox_override("panel", _box(SLOT_BG, SLOT_BORDER, 4, 1))
+	row.add_child(icon_bg)
+
+	var icon := TextureRect.new()
+	icon.texture = ItemDB.icon(StringName(recipe.get("result", &"")))
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 4.0
+	icon.offset_top = 4.0
+	icon.offset_right = -4.0
+	icon.offset_bottom = -4.0
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_bg.add_child(icon)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 1)
+	row.add_child(info)
+
+	var name_label := Label.new()
+	name_label.text = ItemDB.display_name(StringName(recipe.get("result", &"")))
+	name_label.add_theme_font_size_override("font_size", 14)
+	name_label.add_theme_color_override("font_color", TEXT)
+	info.add_child(name_label)
+
+	var ingredients_label := Label.new()
+	ingredients_label.add_theme_font_size_override("font_size", 11)
+	ingredients_label.add_theme_color_override("font_color", MUTED)
+	ingredients_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(ingredients_label)
+
+	var chance_label := Label.new()
+	chance_label.add_theme_font_size_override("font_size", 10)
+	chance_label.add_theme_color_override("font_color", MUTED)
+	var chance := int(round(float(recipe.get("success_chance", 1.0)) * 100.0))
+	chance_label.text = "Шанс успеха: %d%% · %.1f с" % [
+		chance, float(recipe.get("craft_time", 1.0))]
+	info.add_child(chance_label)
+
+	var button := Button.new()
+	button.text = "Создать"
+	button.custom_minimum_size = Vector2(92.0, 34.0)
+	button.add_theme_font_size_override("font_size", 13)
+	button.pressed.connect(_on_craft_button_pressed.bind(recipe))
+	row.add_child(button)
+
+	var progress := ProgressBar.new()
+	progress.custom_minimum_size = Vector2(0.0, 5.0)
+	progress.show_percentage = false
+	progress.max_value = 100.0
+	progress.value = 0.0
+	progress.visible = false
+	col.add_child(progress)
+
+	_craft_cards.append({
+		"id": recipe.get("id", &""),
+		"recipe": recipe,
+		"panel": card,
+		"icon_bg": icon_bg,
+		"ingredients": ingredients_label,
+		"button": button,
+		"progress": progress,
+	})
+	return card
+
+
+## Перерисовывает доступность всех рецептов: серый фон — не хватает
+## ресурсов, зелёный — можно создавать.
+func _refresh_craft_cards() -> void:
+	_craft_progress = null
+	for card in _craft_cards:
+		var recipe: Dictionary = card.get("recipe", {})
+		var recipe_id: StringName = recipe.get("id", &"")
+		var can_craft := _can_craft(recipe)
+		var active := _craft_busy and _craft_recipe_id == recipe_id
+
+		var panel := card.get("panel") as PanelContainer
+		var icon_bg := card.get("icon_bg") as Panel
+		var button := card.get("button") as Button
+		var progress := card.get("progress") as ProgressBar
+
+		var bg := Color(0.11, 0.19, 0.13, 1.0) if can_craft else SLOT_BG
+		var border := Color(0.32, 0.68, 0.38, 1.0) if can_craft else SLOT_BORDER
+		panel.add_theme_stylebox_override("panel", _box(bg, border, 5, 1))
+
+		var icon_bg_color := Color(0.15, 0.33, 0.18, 1.0) if can_craft \
+			else Color(0.16, 0.16, 0.19, 1.0)
+		var icon_border := Color(0.36, 0.75, 0.42, 1.0) if can_craft else SLOT_BORDER
+		icon_bg.add_theme_stylebox_override("panel", _box(icon_bg_color, icon_border, 4, 1))
+
+		button.disabled = _craft_busy or not can_craft
+		button.text = "Создание..." if active else "Создать"
+
+		var ingredients_label := card.get("ingredients") as Label
+		if ingredients_label != null:
+			ingredients_label.text = _ingredients_text(recipe)
+
+		progress.visible = active
+		if active:
+			_craft_progress = progress
+			progress.value = 100.0 * clampf(
+				1.0 - _craft_time_left / maxf(_craft_time_total, 0.001), 0.0, 1.0)
+
+
+func _ingredients_text(recipe: Dictionary) -> String:
+	var text := ""
+	var ingredients: Dictionary = recipe.get("ingredients", {})
+	for key in ingredients:
+		var item_id := StringName(key)
+		if not text.is_empty():
+			text += " · "
+		text += "%s %d/%d" % [
+			ItemDB.display_name(item_id),
+			_count_item(item_id),
+			int(ingredients[key]),
+		]
+	return text
+
+
+func _can_craft(recipe: Dictionary) -> bool:
+	var ingredients: Dictionary = recipe.get("ingredients", {})
+	for key in ingredients:
+		if _count_item(StringName(key)) < int(ingredients[key]):
+			return false
+	return true
+
+
+## Сколько предмета есть во всём инвентаре: хотбар + сетка.
+func _count_item(item_id: StringName) -> int:
+	var total := 0
+	if _hotbar != null:
+		for i in _hotbar_slots.size():
+			var item: Dictionary = _hotbar.get_item(i)
+			if StringName(item.get("id", &"")) == item_id:
+				total += int(item.get("count", 0))
+	_ensure_grid_items()
+	for item in _grid_items:
+		if StringName(item.get("id", &"")) == item_id:
+			total += int(item.get("count", 0))
+	return total
+
+
+## Тратит предмет из хотбара, затем из сетки. Возвращает true при успехе.
+func _consume_item(item_id: StringName, amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if _count_item(item_id) < amount:
+		return false
+	var left := amount
+
+	if _hotbar != null:
+		for i in _hotbar_slots.size():
+			if left <= 0:
+				break
+			var item: Dictionary = _hotbar.get_item(i)
+			if StringName(item.get("id", &"")) != item_id:
+				continue
+			var count := int(item.get("count", 0))
+			var take := mini(left, count)
+			var new_count := count - take
+			if new_count <= 0:
+				_hotbar.clear_item(i)
+			else:
+				_hotbar.set_item(i, item_id, new_count)
+			left -= take
+
+	_ensure_grid_items()
+	for i in _grid_items.size():
+		if left <= 0:
+			break
+		var item := _grid_items[i]
+		if StringName(item.get("id", &"")) != item_id:
+			continue
+		var count := int(item.get("count", 0))
+		var take := mini(left, count)
+		var new_count := count - take
+		if new_count <= 0:
+			_grid_items[i] = {"id": &"", "count": 0}
+		else:
+			_grid_items[i] = {"id": item_id, "count": new_count}
+		_refresh_grid_slot(i)
+		left -= take
+
+	_refresh_craft_cards()
+	return left <= 0
+
+
+func _grant_item(item_id: StringName, amount: int) -> void:
+	if _hotbar != null and _hotbar.has_method("add_item"):
+		_hotbar.add_item(item_id, amount)
+	else:
+		add_item_to_grid(item_id, amount)
+
+
+func _on_craft_button_pressed(recipe: Dictionary) -> void:
+	if _craft_busy:
+		return
+	if not _can_craft(recipe):
+		_set_craft_status("Недостаточно ресурсов", Color(1.0, 0.55, 0.40))
+		return
+	_show_craft_confirm(recipe)
+
+
+func _build_craft_confirm_overlay(w: PanelWindow) -> void:
+	_craft_overlay = Control.new()
+	_craft_overlay.name = "CraftConfirm"
+	_craft_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_craft_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_craft_overlay.visible = false
+	w.node.add_child(_craft_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.01, 0.02, 0.68)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_craft_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(330.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _box(PANEL_BG, Color(0.34, 0.42, 0.60), 6, 1))
+	center.add_child(panel)
+
+	var margin := _make_margin(16)
+	panel.add_child(margin)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	margin.add_child(col)
+
+	var title := Label.new()
+	title.text = "ПОДТВЕРЖДЕНИЕ"
+	title.add_theme_font_size_override("font_size", 12)
+	title.add_theme_color_override("font_color", MUTED)
+	col.add_child(title)
+
+	_craft_confirm_label = Label.new()
+	_craft_confirm_label.add_theme_font_size_override("font_size", 16)
+	_craft_confirm_label.add_theme_color_override("font_color", TEXT)
+	_craft_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_craft_confirm_label)
+
+	_craft_confirm_info = Label.new()
+	_craft_confirm_info.add_theme_font_size_override("font_size", 12)
+	_craft_confirm_info.add_theme_color_override("font_color", MUTED)
+	_craft_confirm_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_craft_confirm_info)
+
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(buttons)
+
+	var cancel := Button.new()
+	cancel.text = "Отмена"
+	cancel.custom_minimum_size = Vector2(96.0, 34.0)
+	cancel.pressed.connect(_cancel_craft_confirm)
+	buttons.add_child(cancel)
+
+	var ok := Button.new()
+	ok.text = "Создать"
+	ok.custom_minimum_size = Vector2(96.0, 34.0)
+	ok.add_theme_stylebox_override("normal",
+		_box(Color(0.14, 0.30, 0.18), Color(0.36, 0.72, 0.42), 4, 1))
+	ok.add_theme_stylebox_override("hover",
+		_box(Color(0.17, 0.38, 0.22), Color(0.45, 0.85, 0.50), 4, 1))
+	ok.add_theme_stylebox_override("pressed",
+		_box(Color(0.11, 0.24, 0.14), Color(0.30, 0.60, 0.36), 4, 1))
+	ok.pressed.connect(_confirm_craft)
+	buttons.add_child(ok)
+
+
+func _is_craft_confirm_open() -> bool:
+	return _craft_overlay != null and _craft_overlay.visible
+
+
+func _show_craft_confirm(recipe: Dictionary) -> void:
+	_craft_pending = recipe
+	var result_id := StringName(recipe.get("result", &""))
+	var chance := int(round(float(recipe.get("success_chance", 1.0)) * 100.0))
+	_craft_confirm_label.text = "Создать «%s»?" % ItemDB.display_name(result_id)
+	_craft_confirm_info.text = "Потратится: %s\nШанс успеха: %d%%\nПри неудаче ресурсы сгорят, предмет не появится." % [
+		_ingredients_text(recipe), chance]
+	_craft_overlay.visible = true
+	_craft_overlay.move_to_front()
+
+
+func _cancel_craft_confirm() -> void:
+	_craft_pending = {}
+	if _craft_overlay != null:
+		_craft_overlay.visible = false
+
+
+func _confirm_craft() -> void:
+	if _craft_pending.is_empty():
+		return
+	var recipe := _craft_pending
+	_craft_pending = {}
+	if _craft_overlay != null:
+		_craft_overlay.visible = false
+	_start_craft(recipe)
+
+
+func _start_craft(recipe: Dictionary) -> void:
+	if _craft_busy:
+		return
+	if not _can_craft(recipe):
+		_set_craft_status("Недостаточно ресурсов", Color(1.0, 0.55, 0.40))
+		return
+
+	var ingredients: Dictionary = recipe.get("ingredients", {})
+	for key in ingredients:
+		_consume_item(StringName(key), int(ingredients[key]))
+
+	_craft_busy = true
+	_craft_recipe_id = recipe.get("id", &"")
+	_craft_time_total = maxf(0.1, float(recipe.get("craft_time", 1.0)))
+	_craft_time_left = _craft_time_total
+	_set_craft_status("Создание...", MUTED)
+	_refresh_craft_cards()
+
+
+func _finish_craft() -> void:
+	var recipe := CraftingDB.find(_craft_recipe_id)
+	_craft_busy = false
+	_craft_progress = null
+	_craft_time_left = 0.0
+	_craft_recipe_id = &""
+
+	if recipe.is_empty():
+		_refresh_craft_cards()
+		return
+
+	var chance := clampf(float(recipe.get("success_chance", 1.0)), 0.0, 1.0)
+	if _craft_rng.randf() < chance:
+		var result_id := StringName(recipe.get("result", &""))
+		var amount := int(recipe.get("amount", 1))
+		_grant_item(result_id, amount)
+		_set_craft_status("Удача! Получено: «%s»." % ItemDB.display_name(result_id),
+			Color(0.45, 0.95, 0.50))
+	else:
+		_set_craft_status("Неудача! Ресурсы потеряны.", Color(1.0, 0.42, 0.38))
+
+	_refresh_craft_cards()
+
+
+func _set_craft_status(text: String, color: Color) -> void:
+	if _craft_status == null:
+		return
+	_craft_status.text = text
+	_craft_status.add_theme_color_override("font_color", color)
+	_craft_status_timer = 4.0
 
 
 func _build_inventory_content(w: PanelWindow) -> void:
@@ -690,6 +1160,8 @@ func _sync_hotbar_slot(index: int) -> void:
 	else:
 		_hotbar_slots[index].set_item(icon, int(data.get("count", 0)))
 		_hotbar_slots[index].tooltip_text = ItemDB.display_name(item_id)
+	# Любое изменение хотбара (добыча, трата, выдача) влияет на доступность крафта.
+	_refresh_craft_cards()
 
 
 # ---------------------------------------------------------------------------
