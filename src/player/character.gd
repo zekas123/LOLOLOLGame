@@ -76,6 +76,7 @@ const SILVER := 11
 
 # Единый реестр предметов/инструментов.
 const ItemDB := preload("res://src/core/item_db.gd")
+const CreativeInv := preload("res://src/player/creative_inv.gd")
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
@@ -91,6 +92,8 @@ const ItemDB := preload("res://src/core/item_db.gd")
 @onready var chest_ui: CanvasLayer = $ChestUI
 @onready var furnace_ui: CanvasLayer = $FurnaceUI
 @onready var hint_label: Label = $CrosshairLayer/Hint
+
+var creative_inv: Node
 
 var chop_cooldown := 0.0
 var is_attacking := false
@@ -154,6 +157,10 @@ func _ready() -> void:
 	_model_base_position = model.position
 	if hint_label != null:
 		_default_hint_text = hint_label.text
+
+	# Креатив-инвентарь (отдельный скрипт, легко убрать).
+	creative_inv = CreativeInv.new()
+	add_child(creative_inv)
 
 	for anim_name in ["Idle", "Walking", "Running"]:
 		var a := anim.get_animation(anim_name)
@@ -570,6 +577,12 @@ func _input(event: InputEvent) -> void:
 				if not _is_ui_open():
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif key.pressed and not key.echo and not _is_ui_open():
+			# K — тестовый инвентарь (креатив): все предметы из игры.
+			if key.keycode == KEY_K or key.physical_keycode == KEY_K:
+				if creative_inv != null and creative_inv.has_method("toggle"):
+					creative_inv.toggle()
+				get_viewport().set_input_as_handled()
+				return
 			# V — вид от первого лица и обратно. Физическая клавиша —
 			# чтобы работало и на нелатинской раскладке.
 			if key.keycode == KEY_V or key.physical_keycode == KEY_V:
@@ -885,6 +898,8 @@ func _try_open_furnace() -> bool:
 	if target == null or not target.is_in_group("placed_structures"):
 		return false
 	if not target.has_method("get_slot_count"):
+		return false
+	if not target.has_method("get_fuel_ratio"):
 		return false
 	furnace_ui.open(target)
 	return true
