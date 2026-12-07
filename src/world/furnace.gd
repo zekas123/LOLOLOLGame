@@ -38,37 +38,10 @@ func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 
-	# 1. Если нет руды в процессе и есть топливо и руда в слотах — начинаем плавку.
-	if _ore_in_process <= 0:
-		var fuel_slot := _slots[0]
-		var fuel_id := StringName(fuel_slot.get("id", &""))
-		var fuel_count := int(fuel_slot.get("count", 0))
-		var ore_slot := _slots[1]
-		var ore_id := StringName(ore_slot.get("id", &""))
-		var ore_count := int(ore_slot.get("count", 0))
-
-		if fuel_count > 0 and ore_count > 0:
-			var result_id: StringName = _smelting_recipes.get(ore_id, &"")
-			if result_id != &"":
-				# Сжигаем 1 топливо и 1 руду СРАЗУ.
-				_slots[0] = {"id": fuel_id, "count": fuel_count - 1}
-				if _slots[0].get("count", 0) <= 0:
-					_slots[0] = {"id": &"", "count": 0}
-				_slots[1] = {"id": ore_id, "count": ore_count - 1}
-				if _slots[1].get("count", 0) <= 0:
-					_slots[1] = {"id": &"", "count": 0}
-
-				_max_fuel_energy = _fuel_energy_value(fuel_id)
-				_fuel_energy = _max_fuel_energy
-				_ore_in_process = 1
-				_current_ore_id = ore_id
-				_is_smelting = true
-				_smelt_progress = 0.0
-
-	# 2. Если есть руда в процессе и есть энергия — плавим.
+	# 1. Руда в процессе и энергия есть — плавим (даже без топлива в слоте 0).
 	if _ore_in_process > 0 and _fuel_energy > 0.0:
 		_fuel_energy = maxf(_fuel_energy - delta * SMELT_ENERGY_PER_SEC, 0.0)
-		_smelt_progress = _smelt_progress + delta / SMELT_TIME
+		_smelt_progress += delta / SMELT_TIME
 
 		if _smelt_progress >= 1.0:
 			# Готово — добавляем результат в слот 2.
@@ -82,9 +55,62 @@ func _process(delta: float) -> void:
 			_ore_in_process = 0
 			_current_ore_id = &""
 			_is_smelting = false
-	else:
-		# Энергия кончилась — пауза, прогресс сохраняется.
-		_is_smelting = false
+			# Остаток энергии НЕ сгорает — используется для следующей руды.
+		return
+
+	# 2. Руда в процессе, энергия кончилась — берём следующее топливо из слота 0.
+	if _ore_in_process > 0 and _fuel_energy <= 0.0:
+		var fuel_slot := _slots[0]
+		var fuel_id := StringName(fuel_slot.get("id", &""))
+		var fuel_count := int(fuel_slot.get("count", 0))
+		if fuel_count > 0:
+			_slots[0] = {"id": fuel_id, "count": fuel_count - 1}
+			if _slots[0].get("count", 0) <= 0:
+				_slots[0] = {"id": &"", "count": 0}
+			_fuel_energy = _fuel_energy_value(fuel_id)
+			_max_fuel_energy = _fuel_energy
+			_is_smelting = true
+			# Продолжаем ту же руду с того же прогресса.
+			return
+		else:
+			# Топлива нет — ждём, пока игрок положит.
+			_is_smelting = false
+			return
+
+	# 3. Руды не в процессе — начинаем новую плавку.
+	if _ore_in_process <= 0:
+		var ore_slot := _slots[1]
+		var ore_id := StringName(ore_slot.get("id", &""))
+		var ore_count := int(ore_slot.get("count", 0))
+
+		if ore_count > 0:
+			var result_id: StringName = _smelting_recipes.get(ore_id, &"")
+			if result_id != &"":
+				# Если есть остаток энергии — используем его, топливо не тратим.
+				if _fuel_energy <= 0.0:
+					# Нужно новое топливо из слота 0.
+					var fuel_slot := _slots[0]
+					var fuel_id := StringName(fuel_slot.get("id", &""))
+					var fuel_count := int(fuel_slot.get("count", 0))
+					if fuel_count > 0:
+						_slots[0] = {"id": fuel_id, "count": fuel_count - 1}
+						if _slots[0].get("count", 0) <= 0:
+							_slots[0] = {"id": &"", "count": 0}
+						_fuel_energy = _fuel_energy_value(fuel_id)
+					else:
+						# Топлива нет и энергии нет — ждём.
+						return
+
+				# Тратим 1 руду.
+				_slots[1] = {"id": ore_id, "count": ore_count - 1}
+				if _slots[1].get("count", 0) <= 0:
+					_slots[1] = {"id": &"", "count": 0}
+
+				_max_fuel_energy = _fuel_energy
+				_ore_in_process = 1
+				_current_ore_id = ore_id
+				_is_smelting = true
+				_smelt_progress = 0.0
 
 
 # ---------------------------------------------------------------------------
