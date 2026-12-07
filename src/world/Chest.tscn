@@ -1,0 +1,20 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/chest.glb" id="1_model"]
+[ext_resource type="Script" path="res://src/world/chest.gd" id="2_script"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_chest"]
+size = Vector3(85, 73.5, 70.4)
+
+[node name="Chest" type="StaticBody3D"]
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("2_script")
+pickup_item_id = &"chest"
+
+[node name="Model" parent="." instance=ExtResource("1_model")]
+transform = Transform3D(100, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 36.75, 0)
+shape = SubResource("BoxShape3D_chest")

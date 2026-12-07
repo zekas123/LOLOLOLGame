@@ -77,6 +77,24 @@ const RECIPES := [
 		"craft_time": 1.5,
 		"station": &"workbench",
 	},
+	{
+		"id": &"chest",
+		"result": &"chest",
+		"amount": 1,
+		"ingredients": {&"boards": 4},
+		"success_chance": 1.0,
+		"craft_time": 1.5,
+		"station": &"workbench",
+	},
+	{
+		"id": &"furnace",
+		"result": &"furnace",
+		"amount": 1,
+		"ingredients": {&"stone": 2, &"boards": 2},
+		"success_chance": 1.0,
+		"craft_time": 1.5,
+		"station": &"inventory",
+	},
 
 	# --- Крафт на пилораме ---
 	{

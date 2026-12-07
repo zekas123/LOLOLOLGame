@@ -46,6 +46,15 @@ func _ready() -> void:
 	add_item(&"workbench", 1)
 	add_item(&"sawmill", 1)
 	add_item(&"grindstone", 1)
+	add_item(&"chest", 1)
+	# Ресурсы под крафт печи:
+	add_item(&"stone", 4)
+	add_item(&"boards", 4)
+	add_item(&"coal", 4)
+	# Тестовый набор под печь:
+	add_item(&"furnace", 1)
+	add_item(&"iron", 20)
+	add_item(&"coal", 20)
 
 
 # ---------------------------------------------------------------------------
@@ -91,11 +100,17 @@ func clear_item(index: int) -> void:
 func add_item(item_id: StringName, amount: int = 1) -> bool:
 	if not ItemDB.has(item_id) or amount <= 0:
 		return false
+	return add_item_leftover(item_id, amount) < amount
+
+## То же, но возвращает точный остаток, который не поместился.
+func add_item_leftover(item_id: StringName, amount: int) -> int:
+	if not ItemDB.has(item_id) or amount <= 0:
+		return amount
 
 	var left := _add_to_hotbar(item_id, amount)
 	if left > 0:
 		left = _add_to_inventory_grid(item_id, left)
-	return left < amount
+	return left
 
 ## Возвращает остаток, который не поместился в хотбар.
 func _add_to_hotbar(item_id: StringName, amount: int) -> int:
@@ -253,10 +268,14 @@ func save_inventory_to_file() -> void:
 func load_inventory_from_save() -> void:
 	var file = FileAccess.open("user://inventory_save.json", FileAccess.READ)
 	if file == null:
-		# Сохранения ещё нет — гарантируем все станки.
+		# Сохранения ещё нет — гарантируем все станки и стартовый набор.
 		ensure_item(&"workbench", 1)
 		ensure_item(&"sawmill", 1)
 		ensure_item(&"grindstone", 1)
+		ensure_item(&"chest", 1)
+		ensure_item(&"furnace", 1)
+		ensure_item(&"iron", 20)
+		ensure_item(&"coal", 20)
 		return
 	var json_str = file.get_line()
 	file.close()
@@ -285,6 +304,10 @@ func load_inventory_from_save() -> void:
 	ensure_item(&"workbench", 1)
 	ensure_item(&"sawmill", 1)
 	ensure_item(&"grindstone", 1)
+	ensure_item(&"chest", 1)
+	ensure_item(&"furnace", 1)
+	ensure_item(&"iron", 20)
+	ensure_item(&"coal", 20)
 
 ## Есть ли предмет в хотбаре или в сетке инвентаря.
 func has_item(item_id: StringName) -> bool:

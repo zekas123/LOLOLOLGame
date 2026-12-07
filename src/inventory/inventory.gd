@@ -118,6 +118,9 @@ func open() -> void:
 	var workbench_ui := parent.get_node_or_null("WorkbenchUI") if parent != null else null
 	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():
 		workbench_ui.close()
+	var chest_ui := parent.get_node_or_null("ChestUI") if parent != null else null
+	if chest_ui != null and chest_ui.has_method("is_open") and chest_ui.is_open():
+		chest_ui.close()
 	_is_open = true
 	_root.visible = true
 	_place_windows()
@@ -237,6 +240,26 @@ func get_grid_item(index: int) -> Dictionary:
 	if index < 0 or index >= _grid_items.size():
 		return {"id": &"", "count": 0}
 	return _grid_items[index].duplicate()
+
+## Количество слотов в сетке инвентаря.
+func get_grid_size() -> int:
+	_ensure_grid_items()
+	return _grid_items.size()
+
+## Записать предмет в конкретный слот сетки (используется окном сундука).
+func set_grid_item(index: int, item_id: StringName, count: int) -> void:
+	_ensure_grid_items()
+	if index < 0 or index >= _grid_items.size():
+		return
+	if item_id == &"" or count <= 0:
+		_grid_items[index] = {"id": &"", "count": 0}
+	else:
+		_grid_items[index] = {
+			"id": item_id,
+			"count": mini(count, ItemDB.max_stack(item_id)),
+		}
+	_refresh_grid_slot(index)
+	_refresh_craft_cards()
 
 func _ensure_grid_items() -> void:
 	var wanted := maxi(_slots.size(), GRID_COLUMNS * GRID_ROWS)

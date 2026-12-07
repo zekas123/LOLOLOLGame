@@ -1,12 +1,15 @@
 res://data/items/axe.tres
 res://data/items/boards.tres
+res://data/items/chest.tres
 res://data/items/coal.tres
 res://data/items/diamond.tres
 res://data/items/earth.tres
 res://data/items/emerald.tres
+res://data/items/furnace.tres
 res://data/items/gold.tres
 res://data/items/grindstone.tres
 res://data/items/iron.tres
+res://data/items/iron_ingot.tres
 res://data/items/log.tres
 res://data/items/pebble.tres
 res://data/items/pickaxe.tres

@@ -7,6 +7,8 @@
 [ext_resource type="PackedScene" path="res://src/stations/workbench/WorkbenchUI.tscn" id="5_workbench_ui"]
 [ext_resource type="PackedScene" path="res://src/stations/sawmill/SawmillUI.tscn" id="6_sawmill_ui"]
 [ext_resource type="PackedScene" path="res://src/stations/grindstone/GrindstoneUI.tscn" id="7_grindstone_ui"]
+[ext_resource type="Script" path="res://src/world/chest_ui.gd" id="8_chest_ui"]
+[ext_resource type="Script" path="res://src/world/furnace_ui.gd" id="9_furnace_ui"]
 
 [sub_resource type="BoxShape3D" id="CharShape"]
 size = Vector3(0.6, 2, 0.6)
@@ -75,3 +77,9 @@ horizontal_alignment = 1
 [node name="SawmillUI" parent="." instance=ExtResource("6_sawmill_ui")]
 
 [node name="GrindstoneUI" parent="." instance=ExtResource("7_grindstone_ui")]
+
+[node name="ChestUI" type="CanvasLayer" parent="."]
+script = ExtResource("8_chest_ui")
+
+[node name="FurnaceUI" type="CanvasLayer" parent="."]
+script = ExtResource("9_furnace_ui")

@@ -88,6 +88,8 @@ const ItemDB := preload("res://src/core/item_db.gd")
 @onready var workbench_ui: CanvasLayer = $WorkbenchUI
 @onready var sawmill_ui: CanvasLayer = $SawmillUI
 @onready var grindstone_ui: CanvasLayer = $GrindstoneUI
+@onready var chest_ui: CanvasLayer = $ChestUI
+@onready var furnace_ui: CanvasLayer = $FurnaceUI
 @onready var hint_label: Label = $CrosshairLayer/Hint
 
 var chop_cooldown := 0.0
@@ -265,16 +267,24 @@ func _physics_process(delta: float) -> void:
 			hint_label.text = _default_hint_text
 		elif hovering_structure:
 			var structure: Object = interaction_ray.get_collider()
-			var can_open := structure != null and structure.has_method("get_station_id")
-			var station_id := ""
-			if can_open:
-				station_id = String(structure.call("get_station_id"))
-			hint_label.text = "ЛКМ — забрать" + (
-				" · ПКМ — открыть верстак" if station_id == "workbench" else "")
-			hint_label.text = hint_label.text + (
-				" · ПКМ — открыть пилораму" if station_id == "sawmill" else "")
-			hint_label.text = hint_label.text + (
-				" · ПКМ — открыть шлифовальный станок" if station_id == "grindstone" else "")
+			if structure != null and structure.has_method("get_slot_count"):
+				if structure.has_method("get_fuel_ratio"):
+					hint_label.text = "ПКМ — открыть печь"
+				else:
+					var empty := bool(structure.call("is_empty"))
+					hint_label.text = "ПКМ — открыть сундук" if empty \
+						else "ПКМ — открыть сундук · сначала забери вещи"
+			else:
+				var can_open := structure != null and structure.has_method("get_station_id")
+				var station_id := ""
+				if can_open:
+					station_id = String(structure.call("get_station_id"))
+				hint_label.text = "ЛКМ — забрать" + (
+					" · ПКМ — открыть верстак" if station_id == "workbench" else "")
+				hint_label.text = hint_label.text + (
+					" · ПКМ — открыть пилораму" if station_id == "sawmill" else "")
+				hint_label.text = hint_label.text + (
+					" · ПКМ — открыть шлифовальный станок" if station_id == "grindstone" else "")
 		elif hovering_tree and _active_item_id() == &"":
 			hint_label.text = "ЛКМ — ударить дерево · шанс палки 10%"
 		elif hovering_terrain and _active_item_id() == &"stick":
@@ -515,6 +525,14 @@ func _input(event: InputEvent) -> void:
 				return
 			# ПКМ по шлифовальному станку открывает его интерфейс.
 			if mb.pressed and _try_open_grindstone():
+				_rmb_held = false
+				return
+			# ПКМ по печи открывает окно плавки.
+			if mb.pressed and _try_open_furnace():
+				_rmb_held = false
+				return
+			# ПКМ по сундуку открывает окно хранилища.
+			if mb.pressed and _try_open_chest():
 				_rmb_held = false
 				return
 			_rmb_held = mb.pressed
@@ -759,6 +777,9 @@ func _pickup_structure(target: Object) -> bool:
 	var node := target as Node
 	if not node.is_in_group("placed_structures"):
 		return false
+	# Сундук с вещами не разбираем, чтобы не потерять содержимое.
+	if node.has_method("is_empty") and not bool(node.call("is_empty")):
+		return false
 	if not node.has_method("get_pickup_item_id"):
 		return false
 	var item_id := StringName(node.call("get_pickup_item_id"))
@@ -836,6 +857,36 @@ func _try_open_grindstone() -> bool:
 	if StringName(target.call("get_station_id")) != &"grindstone":
 		return false
 	grindstone_ui.open()
+	return true
+
+## ПКМ по сундуку открывает окно хранилища. Возвращает true, если открыли.
+func _try_open_chest() -> bool:
+	if chest_ui == null or not chest_ui.has_method("open"):
+		return false
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var target = interaction_ray.get_collider()
+	if target == null or not target.is_in_group("placed_structures"):
+		return false
+	if not target.has_method("get_slot_count"):
+		return false
+	chest_ui.open(target)
+	return true
+
+## ПКМ по печи открывает окно плавки. Возвращает true, если открыли.
+func _try_open_furnace() -> bool:
+	if furnace_ui == null or not furnace_ui.has_method("open"):
+		return false
+	interaction_ray.force_raycast_update()
+	if not interaction_ray.is_colliding():
+		return false
+	var target = interaction_ray.get_collider()
+	if target == null or not target.is_in_group("placed_structures"):
+		return false
+	if not target.has_method("get_slot_count"):
+		return false
+	furnace_ui.open(target)
 	return true
 
 ## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
@@ -1068,6 +1119,10 @@ func _is_ui_open() -> bool:
 	if sawmill_ui != null and sawmill_ui.has_method("is_open") and sawmill_ui.is_open():
 		return true
 	if grindstone_ui != null and grindstone_ui.has_method("is_open") and grindstone_ui.is_open():
+		return true
+	if chest_ui != null and chest_ui.has_method("is_open") and chest_ui.is_open():
+		return true
+	if furnace_ui != null and furnace_ui.has_method("is_open") and furnace_ui.is_open():
 		return true
 	return false
 
