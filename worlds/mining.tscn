@@ -1,0 +1,176 @@
+[gd_scene format=3 uid="uid://cxv5aqlyx8t51"]
+
+[ext_resource type="PackedScene" uid="uid://cg6teagpmmvvl" path="res://assets/world/tree/mdvl_farm_apple_tree_01.glb" id="3_r0du0"]
+[ext_resource type="Script" uid="uid://mcsgfkemx6c1" path="res://src/world/static_body_3d.gd" id="4_cm0pq"]
+[ext_resource type="Script" uid="uid://bh4eu1rklyqs1" path="res://src/world/tree_snap.gd" id="5_snap"]
+[ext_resource type="PackedScene" uid="uid://diixilgas6ec3" path="res://src/player/Character.tscn" id="Character_scene"]
+[ext_resource type="PackedScene" path="res://src/voxel/VoxelTerrain.tscn" id="VoxelTerrain_scene"]
+[ext_resource type="Script" path="res://worlds/WorldRoot.gd" id="WorldRoot_scene"]
+[ext_resource type="PackedScene" path="res://src/ui/LoadingScreen.tscn" id="LoadingScreen_scene"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_hoj5p"]
+height = 2.5
+radius = 0.25878906
+
+[node name="Start" type="Node3D" unique_id=1350415509]
+script = ExtResource("WorldRoot_scene")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=333444556]
+environment = SubResource("Environment_main")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=333444557]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 200, 0)
+shadow_enabled = true
+
+[node name="VoxelTerrain" parent="." unique_id=338384024 instance=ExtResource("VoxelTerrain_scene")]
+world_size_x = 224
+world_size_z = 224
+world_height = 112
+flat_world = true
+flat_height_cells = 96
+bedrock_layers = 4
+ore_veins_coal = 1600
+ore_veins_iron = 1300
+ore_veins_silver = 650
+ore_veins_gold = 600
+ore_veins_ruby = 450
+ore_veins_emerald = 400
+ore_veins_diamond = 275
+edits = {
+Vector3i(66, 89, 155): 1,
+Vector3i(67, 88, 155): 1,
+Vector3i(67, 89, 154): 1,
+Vector3i(67, 89, 155): 1,
+Vector3i(67, 89, 156): 1,
+Vector3i(67, 90, 155): 1,
+Vector3i(68, 89, 155): 1,
+Vector3i(85, 96, 89): 8,
+Vector3i(86, 91, 109): 1,
+Vector3i(86, 95, 89): 8,
+Vector3i(86, 96, 88): 8,
+Vector3i(86, 96, 89): 8,
+Vector3i(86, 96, 90): 8,
+Vector3i(86, 97, 89): 8,
+Vector3i(87, 90, 109): 1,
+Vector3i(87, 91, 108): 1,
+Vector3i(87, 91, 109): 1,
+Vector3i(87, 91, 110): 1,
+Vector3i(87, 92, 109): 1,
+Vector3i(87, 96, 89): 8,
+Vector3i(87, 96, 106): 1,
+Vector3i(88, 91, 109): 1,
+Vector3i(88, 96, 105): 1,
+Vector3i(88, 96, 106): 1,
+Vector3i(88, 96, 107): 1,
+Vector3i(88, 97, 106): 1,
+Vector3i(89, 96, 106): 1,
+Vector3i(90, 96, 88): 10,
+Vector3i(90, 96, 110): 2,
+Vector3i(91, 95, 88): 10,
+Vector3i(91, 95, 110): 2,
+Vector3i(91, 96, 87): 10,
+Vector3i(91, 96, 88): 10,
+Vector3i(91, 96, 89): 10,
+Vector3i(91, 96, 109): 2,
+Vector3i(91, 96, 110): 2,
+Vector3i(91, 96, 111): 2,
+Vector3i(91, 97, 88): 10,
+Vector3i(91, 97, 110): 2,
+Vector3i(92, 96, 88): 10,
+Vector3i(92, 96, 110): 2,
+Vector3i(94, 96, 89): 9,
+Vector3i(95, 95, 89): 9,
+Vector3i(95, 96, 88): 9,
+Vector3i(95, 96, 89): 9,
+Vector3i(95, 96, 90): 9,
+Vector3i(95, 96, 111): 3,
+Vector3i(95, 97, 89): 9,
+Vector3i(96, 95, 88): 9,
+Vector3i(96, 95, 111): 3,
+Vector3i(96, 96, 87): 9,
+Vector3i(96, 96, 88): 9,
+Vector3i(96, 96, 89): 9,
+Vector3i(96, 96, 110): 3,
+Vector3i(96, 96, 111): 3,
+Vector3i(96, 96, 112): 3,
+Vector3i(96, 97, 88): 9,
+Vector3i(96, 97, 111): 3,
+Vector3i(97, 96, 88): 9,
+Vector3i(97, 96, 111): 3,
+Vector3i(99, 96, 91): 7,
+Vector3i(100, 95, 91): 7,
+Vector3i(100, 96, 90): 7,
+Vector3i(100, 96, 91): 7,
+Vector3i(100, 96, 92): 7,
+Vector3i(100, 96, 108): 4,
+Vector3i(100, 97, 91): 7,
+Vector3i(101, 95, 108): 4,
+Vector3i(101, 96, 91): 7,
+Vector3i(101, 96, 107): 4,
+Vector3i(101, 96, 108): 4,
+Vector3i(101, 96, 109): 4,
+Vector3i(101, 97, 108): 4,
+Vector3i(102, 95, 109): 4,
+Vector3i(102, 96, 108): 4,
+Vector3i(102, 96, 109): 4,
+Vector3i(102, 96, 110): 4,
+Vector3i(102, 97, 109): 4,
+Vector3i(103, 96, 95): 11,
+Vector3i(103, 96, 109): 4,
+Vector3i(104, 95, 95): 11,
+Vector3i(104, 96, 94): 11,
+Vector3i(104, 96, 95): 11,
+Vector3i(104, 96, 96): 11,
+Vector3i(104, 96, 105): 5,
+Vector3i(104, 97, 95): 11,
+Vector3i(105, 95, 105): 5,
+Vector3i(105, 96, 95): 11,
+Vector3i(105, 96, 100): 6,
+Vector3i(105, 96, 104): 5,
+Vector3i(105, 96, 105): 5,
+Vector3i(105, 96, 106): 5,
+Vector3i(105, 97, 105): 5,
+Vector3i(106, 95, 100): 6,
+Vector3i(106, 96, 99): 6,
+Vector3i(106, 96, 100): 6,
+Vector3i(106, 96, 101): 6,
+Vector3i(106, 96, 105): 5,
+Vector3i(106, 97, 100): 6,
+Vector3i(107, 96, 100): 6
+}
+
+[node name="Character" parent="." unique_id=1145323050 instance=ExtResource("Character_scene")]
+transform = Transform3D(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 9900, 0)
+
+[node name="mdvl_farm_apple_tree_012" parent="." unique_id=1227196186 instance=ExtResource("3_r0du0")]
+transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 389.17303, 1600, -1381.2598)
+script = ExtResource("5_snap")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="mdvl_farm_apple_tree_012" unique_id=1602363422]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+script = ExtResource("4_cm0pq")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="mdvl_farm_apple_tree_012/StaticBody3D" unique_id=924657222]
+shape = SubResource("CylinderShape3D_hoj5p")
+
+[node name="mdvl_farm_apple_tree_013" parent="." unique_id=1269879488 instance=ExtResource("3_r0du0")]
+transform = Transform3D(308.6648, 0, 0, 0, 308.6648, 0, 0, 0, 308.6648, 1211.074, 1600, -620.51544)
+script = ExtResource("5_snap")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="mdvl_farm_apple_tree_013" unique_id=1225327197]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+script = ExtResource("4_cm0pq")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="mdvl_farm_apple_tree_013/StaticBody3D" unique_id=1876507426]
+shape = SubResource("CylinderShape3D_hoj5p")
+
+[node name="LoadingScreen" parent="." instance=ExtResource("LoadingScreen_scene")]

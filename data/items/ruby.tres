@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/ruby.png" id="1_yr4kr"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_g2ntc"]
+
+[resource]
+script = ExtResource("2_g2ntc")
+id = &"ruby"
+display_name = "Рубин"
+icon = ExtResource("1_yr4kr")

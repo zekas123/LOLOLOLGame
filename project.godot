@@ -21,7 +21,7 @@ window/stretch/aspect="expand"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/voxel_editor/plugin.cfg")
+enabled=PackedStringArray("res://addons/voxel_editor/plugin.cfg", "res://addons/item_creator/plugin.cfg")
 
 [input]
 

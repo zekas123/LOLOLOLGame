@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/boards.png" id="1_fkic8"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_cf742"]
+
+[resource]
+script = ExtResource("2_cf742")
+id = &"boards"
+display_name = "Доски"
+icon = ExtResource("1_fkic8")

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/silver.png" id="1_f3g3x"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_dl1wu"]
+
+[resource]
+script = ExtResource("2_dl1wu")
+id = &"silver"
+display_name = "Серебро"
+icon = ExtResource("1_f3g3x")

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/Pebble.png" id="1_tgde8"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_j5cfa"]
+
+[resource]
+script = ExtResource("2_j5cfa")
+id = &"pebble"
+display_name = "Камушек"
+icon = ExtResource("1_tgde8")

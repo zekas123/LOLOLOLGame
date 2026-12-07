@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/stations/sawmill/SawmillUI.gd" id="1_sawmill_ui"]
+
+[node name="SawmillUI" type="CanvasLayer"]
+layer = 11
+script = ExtResource("1_sawmill_ui")

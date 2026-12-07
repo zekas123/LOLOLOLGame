@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/workbench.png" id="1_iutdu"]
+[ext_resource type="PackedScene" path="res://assets/models/Workbench Grind by Kenney - hnxYRW4Nx3.glb" id="2_wr263"]
+[ext_resource type="PackedScene" path="res://src/stations/grindstone/Grindstone.tscn" id="3_b3mx7"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="4_qnw2u"]
+
+[resource]
+script = ExtResource("4_qnw2u")
+id = &"grindstone"
+display_name = "Шлифовальный станок"
+icon = ExtResource("1_iutdu")
+kind = 3
+max_stack = 99
+model_3d = ExtResource("2_wr263")
+placeable_scene = ExtResource("3_b3mx7")
+place_size = Vector3(100, 100, 120)
+station_id = &"grindstone"

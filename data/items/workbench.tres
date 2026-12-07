@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/workbench.png" id="1_a0eas"]
+[ext_resource type="PackedScene" path="res://assets/models/Workbench by Kenney - pX3YnfKa6Q.glb" id="2_6584d"]
+[ext_resource type="PackedScene" path="res://src/stations/workbench/Workbench.tscn" id="3_gbi0t"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="4_0xngo"]
+
+[resource]
+script = ExtResource("4_0xngo")
+id = &"workbench"
+display_name = "Верстак"
+icon = ExtResource("1_a0eas")
+kind = 3
+max_stack = 99
+model_3d = ExtResource("2_6584d")
+placeable_scene = ExtResource("3_gbi0t")
+place_size = Vector3(90, 98, 108)
+station_id = &"workbench"

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/workbench.png" id="1_viusq"]
+[ext_resource type="PackedScene" path="res://assets/models/Log & Axe - Game Asset by Don Carson - ayOM0vyW_qd.glb" id="2_1cmob"]
+[ext_resource type="PackedScene" path="res://src/stations/sawmill/Sawmill.tscn" id="3_03f23"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="4_oovvm"]
+
+[resource]
+script = ExtResource("4_oovvm")
+id = &"sawmill"
+display_name = "Пилорама"
+icon = ExtResource("1_viusq")
+kind = 3
+max_stack = 99
+model_3d = ExtResource("2_1cmob")
+placeable_scene = ExtResource("3_03f23")
+place_size = Vector3(400, 400, 480)
+station_id = &"sawmill"

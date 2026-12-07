@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/stone.png" id="1_mwerj"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_uj5p3"]
+
+[resource]
+script = ExtResource("2_uj5p3")
+id = &"stone"
+display_name = "Камень"
+icon = ExtResource("1_mwerj")
+kind = 1
+block_type = 3
