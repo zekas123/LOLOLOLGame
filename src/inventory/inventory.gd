@@ -14,8 +14,8 @@ const GRID_COLUMNS := 6
 const GRID_ROWS := 6
 # Блок «СНАРЯЖЕНИЕ» он же хотбар: 5 слотов, как в HUD справа.
 const HOTBAR_SLOTS := 5
-const HOTBAR_SLOT_SIZE := 62.0
-const HOTBAR_GAP := 8
+const HOTBAR_SLOT_SIZE := 52.0
+const HOTBAR_GAP := 6
 
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
@@ -48,6 +48,7 @@ var _slots: Array[Panel] = []
 var _grid_items: Array[Dictionary] = []
 var _hotbar: Node
 var _hotbar_slots: Array[Panel] = []
+var _weapon_slot_ui: HotbarSlot = null
 var _active_hotbar := 0
 var _inv_scroll: ScrollContainer
 var _craft_scroll: ScrollContainer
@@ -100,10 +101,12 @@ func _on_locale_changed(_locale: String) -> void:
 	_windows.clear()
 	_slots.clear()
 	_hotbar_slots.clear()
+	_weapon_slot_ui = null
 	_craft_cards.clear()
 	_build()
 	for i in _grid_items.size():
 		_refresh_grid_slot(i)
+	_sync_weapon_slot()
 	if _hotbar != null:
 		_apply_hotbar_selection(_hotbar.get_selected())
 		for i in _hotbar_slots.size():
@@ -469,6 +472,21 @@ func _input(event: InputEvent) -> void:
 					_drag_icon.visible = true
 					get_viewport().set_input_as_handled()
 					return
+			# Оружейный слот в окне инвентаря
+			if _is_over_weapon_slot(mb.position) and _hotbar != null and _hotbar.has_weapon():
+				var w_item: Dictionary = _hotbar.get_weapon_item()
+				_drag_source = "weapon"
+				_drag_index = 0
+				_drag_item = w_item.duplicate(true)
+				_drag_offset = mb.position - _weapon_slot_ui.get_screen_position()
+				_hotbar.clear_weapon_item()
+				var wm: Dictionary = w_item.get("meta", {}) if w_item.get("meta") is Dictionary else {}
+				_drag_icon.texture = ItemDB.icon_for(StringName(w_item.get("id", &"")), wm)
+				_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
+				_drag_icon.position = _weapon_slot_ui.get_screen_position()
+				_drag_icon.visible = true
+				get_viewport().set_input_as_handled()
+				return
 			# Проверяем слоты хотбара в окне инвентаря
 			var hotbar_index := _find_hotbar_slot_under_cursor(mb.position)
 			if hotbar_index >= 0:
@@ -517,7 +535,11 @@ func _input(event: InputEvent) -> void:
 			var drag_count := int(_drag_item.get("count", 0))
 			var drag_meta: Dictionary = _drag_item.get("meta", {}) if _drag_item.get("meta") is Dictionary else {}
 
-			if _drag_source == "inventory":
+			var weapon_over := _is_over_weapon_slot(mb.position)
+			if weapon_over or _drag_source == "weapon":
+				var hb_any := hotbar_target if hotbar_target >= 0 else hud_hotbar_target
+				_handle_weapon_drop(mb.position, grid_target, hb_any)
+			elif _drag_source == "inventory":
 				var hb_idx := hotbar_target if hotbar_target >= 0 else hud_hotbar_target
 				if hb_idx >= 0:
 					var target: Dictionary = _hotbar.get_item(hb_idx)
@@ -747,6 +769,18 @@ func _build_character_content(w: PanelWindow) -> void:
 		slot.gui_input.connect(func(event: InputEvent): _on_hotbar_slot_gui_input(i, event))
 		equip_row.add_child(slot)
 		_hotbar_slots.append(slot)
+
+	# Оружейный слот [F] — только оружие, отдельно от слотов 1–5.
+	var wsep := VSeparator.new()
+	equip_row.add_child(wsep)
+	_weapon_slot_ui = HotbarSlot.new()
+	_weapon_slot_ui.name = "WeaponSlot"
+	_weapon_slot_ui.configure(HOTBAR_SLOTS, HOTBAR_SLOT_SIZE)
+	_weapon_slot_ui.set_slot_label("F")
+	_weapon_slot_ui.set_weapon_slot_mode(true, false)
+	_weapon_slot_ui.mouse_filter = Control.MOUSE_FILTER_STOP
+	_weapon_slot_ui.tooltip_text = Loc.t("hud.weapon_slot_tooltip")
+	equip_row.add_child(_weapon_slot_ui)
 
 	_build_craft_confirm_overlay(w)
 
@@ -1295,9 +1329,104 @@ func _bind_hotbar() -> void:
 		return
 	_hotbar.slot_selected.connect(_apply_hotbar_selection)
 	_hotbar.slot_changed.connect(_sync_hotbar_slot)
+	if _hotbar.has_signal("weapon_changed"):
+		_hotbar.weapon_changed.connect(_sync_weapon_slot)
+	_sync_weapon_slot()
 	_apply_hotbar_selection(_hotbar.get_selected())
 	for i in _hotbar_slots.size():
 		_sync_hotbar_slot(i)
+
+func _sync_weapon_slot() -> void:
+	if _weapon_slot_ui == null or _hotbar == null or not _hotbar.has_method("get_weapon_item"):
+		return
+	var w: Dictionary = _hotbar.get_weapon_item()
+	var wid := StringName(w.get("id", &""))
+	var wm: Dictionary = w.get("meta", {}) if w.get("meta") is Dictionary else {}
+	_weapon_slot_ui.set_weapon_slot_mode(true, _hotbar.is_combat_mode())
+	if wid == &"":
+		_weapon_slot_ui.clear_item()
+		_weapon_slot_ui.tooltip_text = Loc.t("hud.weapon_slot_tooltip")
+	else:
+		_weapon_slot_ui.set_item(ItemDB.icon_for(wid, wm), 1, wm)
+		_weapon_slot_ui.tooltip_text = ItemDB.tooltip_for(wid, wm)
+	_refresh_craft_cards()
+
+
+func _is_over_weapon_slot(pos: Vector2) -> bool:
+	if _weapon_slot_ui == null:
+		return false
+	return Rect2(_weapon_slot_ui.get_screen_position(), _weapon_slot_ui.size).has_point(pos)
+
+
+## Возвращает перетаскиваемый предмет на исходный слот.
+func _return_drag_to_source() -> void:
+	var did := StringName(_drag_item.get("id", &""))
+	var dcount := int(_drag_item.get("count", 0))
+	var dmeta: Dictionary = _drag_item.get("meta", {}) if _drag_item.get("meta") is Dictionary else {}
+	match _drag_source:
+		"inventory":
+			_grid_items[_drag_index] = _drag_item.duplicate(true)
+			_refresh_grid_slot(_drag_index)
+		"hotbar":
+			_hotbar.set_item(_drag_index, did, dcount, dmeta)
+		"weapon":
+			_hotbar.set_weapon_item(did, 1, dmeta)
+
+
+## Отпускание предмета на оружейный слот / с оружейного слота. Принимает только оружие.
+func _handle_weapon_drop(pos: Vector2, grid_target: int, hb_target: int) -> void:
+	var did := StringName(_drag_item.get("id", &""))
+	var dmeta: Dictionary = _drag_item.get("meta", {}) if _drag_item.get("meta") is Dictionary else {}
+	if _is_over_weapon_slot(pos):
+		if not ItemDB.is_weapon_item(did):
+			_set_craft_status(Loc.t("inventory.weapon_only_status"), Color(1.0, 0.55, 0.40))
+			_return_drag_to_source()
+			return
+		if _drag_source == "weapon":
+			_return_drag_to_source()
+			return
+		var old: Dictionary = _hotbar.get_weapon_item()
+		_hotbar.set_weapon_item(did, 1, dmeta)
+		var old_id := StringName(old.get("id", &""))
+		var old_meta: Dictionary = old.get("meta", {}) if old.get("meta") is Dictionary else {}
+		if _drag_source == "inventory":
+			if old_id != &"":
+				_grid_items[_drag_index] = {"id": old_id, "count": 1, "meta": old_meta.duplicate(true)}
+			else:
+				_grid_items[_drag_index] = {"id": &"", "count": 0, "meta": {}}
+			_refresh_grid_slot(_drag_index)
+		elif _drag_source == "hotbar":
+			if old_id != &"":
+				_hotbar.set_item(_drag_index, old_id, 1, old_meta)
+			else:
+				_hotbar.clear_item(_drag_index)
+		return
+	if grid_target >= 0:
+		var t := get_grid_item(grid_target)
+		var tid := StringName(t.get("id", &""))
+		if tid == &"" or int(t.get("count", 0)) <= 0:
+			_grid_items[grid_target] = {"id": did, "count": 1, "meta": dmeta.duplicate(true)}
+			_refresh_grid_slot(grid_target)
+			return
+		if ItemDB.is_weapon_item(tid):
+			var tm: Dictionary = t.get("meta", {}) if t.get("meta") is Dictionary else {}
+			_grid_items[grid_target] = {"id": did, "count": 1, "meta": dmeta.duplicate(true)}
+			_refresh_grid_slot(grid_target)
+			_hotbar.set_weapon_item(tid, 1, tm)
+			return
+	elif hb_target >= 0:
+		var ht: Dictionary = _hotbar.get_item(hb_target)
+		var hid := StringName(ht.get("id", &""))
+		if hid == &"" or int(ht.get("count", 0)) <= 0:
+			_hotbar.set_item(hb_target, did, 1, dmeta)
+			return
+		if ItemDB.is_weapon_item(hid):
+			var hm: Dictionary = ht.get("meta", {}) if ht.get("meta") is Dictionary else {}
+			_hotbar.set_item(hb_target, did, 1, dmeta)
+			_hotbar.set_weapon_item(hid, 1, hm)
+			return
+	_return_drag_to_source()
+
 
 func _set_hotbar_hud_visible(value: bool) -> void:
 	if _hotbar != null and _hotbar.has_method("set_hud_visible"):

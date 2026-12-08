@@ -47,6 +47,25 @@ const RAY_LENGTH := 900.0       # Дальность луча взаимодей
 const ATTACK_SPEED := 2.0        # Множитель скорости проигрывания анимации удара
 const DIG_SPEED := 3.0           # Множитель скорости копания лопатой (~1.6 сек за цикл)
 const DIGGING_ANIM_PATH := "res://assets/character/digging_anim.glb"
+const COMBAT_ANIMS_PATH := "res://assets/character/combat_anims.glb"
+const COMBAT_HOLD_TIME := 0.28      # Удержание ЛКМ дольше — силовая атака
+const COMBAT_ATTACK_SPEED := 1.35   # Множитель скорости анимаций ударов
+const COMBAT_DRAW_SPEED := 1.5      # Доставание меча (анимация 1.53 с)
+const COMBAT_CROUCH_SPEED := 170.0  # Скорость в приседе (Ctrl)
+const COMBAT_SWORD_BACK_SCALE := 0.7
+const COMBAT_LOOPED := ["combat_idle", "combat_run"]
+const COMBAT_ATTACKS := [
+	"combat_slash", "combat_slash_w", "combat_slash_d", "combat_slash_ctrl",
+	"combat_jump_atk", "combat_hold_atk", "combat_draw",
+]
+# Рывок при атаке: [дистанция в юнитах, длительность в секундах]. Корневое движение Mixamo
+# вырезано из анимаций, поэтому физический рывок делает тело (CharacterBody3D).
+const COMBAT_LUNGES := {
+	"combat_slash_w": [260.0, 0.5],
+	"combat_slash_d": [230.0, 0.45],
+	"combat_hold_atk": [320.0, 0.55],
+	"combat_jump_atk": [400.0, 0.7],
+}
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
 
 # --- Удар по дереву пустой рукой ---
@@ -154,6 +173,20 @@ var _fp_mount: Node3D = null
 var _equipped_item_id: StringName = &"__uninitialized__"
 var _equipped_item_meta: Dictionary = {}
 var _fp_bob_phase := 0.0
+
+# --- Боевой режим (оружейный слот [F]) ---
+var combat_mode := false
+var _sword_in_hand := false
+var _back_attachment: BoneAttachment3D = null
+var _back_mount: Node3D = null
+var _lmb_down := false
+var _lmb_hold_t := 0.0
+var _lunge_dir := Vector3.ZERO
+var _lunge_speed := 0.0
+var _lunge_total := 0.0
+var _lunge_time_left := 0.0
+var _combat_state := ""
+var _draw_token := 0
 var _fp_equip_offset := 0.0
 
 func _ready() -> void:
@@ -193,11 +226,18 @@ func _ready() -> void:
 	add_child(creative_inv)
 
 	_setup_held_item_mounts()
+	_setup_back_mount()
 	if hotbar != null:
 		if hotbar.has_signal("slot_selected"):
-			hotbar.connect("slot_selected", func(_idx: int): _sync_held_item())
+			hotbar.connect("slot_selected", func(_idx: int):
+				if combat_mode:
+					_exit_combat()
+				_sync_held_item())
 		if hotbar.has_signal("slot_changed"):
 			hotbar.connect("slot_changed", func(_idx: int): _sync_held_item())
+		if hotbar.has_signal("weapon_changed"):
+			hotbar.connect("weapon_changed", _on_weapon_changed)
+	_refresh_back_sword()
 	_sync_held_item()
 
 	for anim_name in ["Idle", "Walking", "Running"]:
@@ -205,6 +245,7 @@ func _ready() -> void:
 		if a:
 			a.loop_mode = Animation.LOOP_LINEAR
 	_load_digging_animation()
+	_load_combat_animations()
 	anim.play("Idle")
 	anim.animation_finished.connect(_on_animation_finished)
 	target_yaw = model.rotation.y
@@ -228,15 +269,29 @@ func _physics_process(delta: float) -> void:
 	var running := Input.is_key_pressed(KEY_SHIFT) and not is_aiming and not chat_open
 
 	# Заморозка движения, прыжка и поворотов, пока идёт анимация удара
-	# или пока открыт чат.
+	# или пока открыт чат. В боевом режиме во время атаки тело делает рывок.
+	var crouching := combat_mode and Input.is_key_pressed(KEY_CTRL) and not chat_open
+	if combat_mode and _lmb_down and not is_attacking and not _is_ui_open():
+		_lmb_hold_t += delta
+		if _lmb_hold_t >= COMBAT_HOLD_TIME:
+			_lmb_down = false
+			_start_combat_attack("combat_hold_atk", 0.0)
 	if is_attacking or chat_open:
-		velocity.x = 0.0
-		velocity.z = 0.0
+		if _lunge_time_left > 0.0 and not chat_open:
+			var k := _lunge_time_left / maxf(_lunge_total, 0.01)
+			velocity.x = _lunge_dir.x * _lunge_speed * k
+			velocity.z = _lunge_dir.z * _lunge_speed * k
+			_lunge_time_left -= delta
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
 	else:
 		if Input.is_action_just_pressed("jump") and is_on_floor():
 			velocity.y = JUMP_VELOCITY
 
 		var target_speed := (RUN_SPEED if running else WALK_SPEED) * speed_multiplier
+		if crouching:
+			target_speed = COMBAT_CROUCH_SPEED * speed_multiplier
 		if is_aiming:
 			target_speed = AIM_SPEED * speed_multiplier
 		var direction := camera_pivot.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
@@ -574,6 +629,26 @@ func _input(event: InputEvent) -> void:
 		# Открытый инвентарь забирает мышь себе: игровой ввод молчит.
 		if _is_ui_open():
 			_rmb_held = false
+			_lmb_down = false
+			return
+
+		# Боевой режим: ЛКМ — удар мечом (клик) или силовая атака (удержание).
+		if combat_mode and mb.button_index == MOUSE_BUTTON_LEFT:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				if mb.pressed:
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				return
+			if mb.pressed:
+				if not is_attacking:
+					_lmb_down = true
+					_lmb_hold_t = 0.0
+			elif _lmb_down:
+				_lmb_down = false
+				var side := 0.0
+				var pick := _combat_pick_light_attack()
+				if pick == "combat_slash_d":
+					side = 1.0 if Input.is_action_pressed("move_right") else -1.0
+				_start_combat_attack(pick, side)
 			return
 
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -636,6 +711,15 @@ func _input(event: InputEvent) -> void:
 				if not _is_ui_open():
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif key.pressed and not key.echo and not _is_ui_open():
+			# F / 0 / ` — включить или выключить боевой режим (оружие из слота [F]).
+			if key.keycode == KEY_F or key.physical_keycode == KEY_F \
+					or key.keycode == KEY_0 or key.keycode == KEY_QUOTELEFT:
+				_toggle_combat_mode()
+				get_viewport().set_input_as_handled()
+				return
+			# Цифры 1–5 выходят из боя (слот переключает сам хотбар).
+			if combat_mode and key.keycode >= KEY_1 and key.keycode <= KEY_5:
+				_exit_combat()
 			# K — тестовый инвентарь (креатив): все предметы из игры.
 			if key.keycode == KEY_K or key.physical_keycode == KEY_K:
 				if creative_inv != null and creative_inv.has_method("toggle"):
@@ -648,6 +732,10 @@ func _input(event: InputEvent) -> void:
 				_set_first_person(not first_person)
 
 func _update_animation(running: bool) -> void:
+	if combat_mode:
+		_update_combat_animation()
+		return
+	_combat_state = ""
 	if is_attacking:
 		return
 	var target := "Idle"
@@ -670,6 +758,10 @@ func _play_dig() -> void:
 func _on_animation_finished(anim_name: StringName) -> void:
 	if anim_name == "Attack" or anim_name == "Digging":
 		is_attacking = false
+	elif String(anim_name) in COMBAT_ATTACKS:
+		is_attacking = false
+		_lunge_time_left = 0.0
+		_combat_state = ""
 
 ## Использовать инструмент по цели под прицелом.
 ## Инструмент сам решает, что ему доступно: деревья (chops_trees) и/или
@@ -982,8 +1074,11 @@ func _try_open_sword_assembly() -> bool:
 	sword_assembly_ui.open()
 	return true
 
-## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
+## id предмета в активном слоте хотбара (пустая строка, если слот пуст). В боевом режиме всегда пусто:
+## инструменты и постановка блоков в бою отключены.
 func _active_item_id() -> StringName:
+	if combat_mode:
+		return &""
 	if hotbar == null or not hotbar.has_method("get_item"):
 		return &""
 	var item: Dictionary = hotbar.get_item(hotbar.get_selected())
@@ -992,6 +1087,8 @@ func _active_item_id() -> StringName:
 	return StringName(item.get("id", &""))
 
 func _active_item_meta() -> Dictionary:
+	if combat_mode:
+		return {}
 	if hotbar == null or not hotbar.has_method("get_item"):
 		return {}
 	var item: Dictionary = hotbar.get_item(hotbar.get_selected())
@@ -1051,6 +1148,208 @@ func _load_digging_animation() -> void:
 	temp.free()
 
 
+# ---------------------------------------------------------------------------
+# Боевой режим: оружие на спине, доставание меча, атаки
+# ---------------------------------------------------------------------------
+
+func _load_combat_animations() -> void:
+	if anim == null or not ResourceLoader.exists(COMBAT_ANIMS_PATH):
+		return
+	var packed := ResourceLoader.load(COMBAT_ANIMS_PATH) as PackedScene
+	if packed == null:
+		return
+	var temp := packed.instantiate()
+	if temp == null:
+		return
+	var src_ap := temp.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var lib := anim.get_animation_library("")
+	if src_ap != null and lib != null:
+		for aname in src_ap.get_animation_list():
+			if not String(aname).begins_with("combat_") or lib.has_animation(aname):
+				continue
+			var copy := src_ap.get_animation(aname).duplicate() as Animation
+			copy.loop_mode = Animation.LOOP_LINEAR if String(aname) in COMBAT_LOOPED else Animation.LOOP_NONE
+			lib.add_animation(aname, copy)
+	temp.free()
+
+
+## Меч в ножнах на спине: рукоять у низа спины слева, клинок находит наскось через правое плечо.
+func _setup_back_mount() -> void:
+	if _skeleton == null:
+		return
+	var bone_idx := _skeleton.find_bone("mixamorig_Spine2")
+	if bone_idx < 0:
+		return
+	_back_attachment = BoneAttachment3D.new()
+	_back_attachment.name = "BackAttachment"
+	_back_attachment.bone_name = "mixamorig_Spine2"
+	_skeleton.add_child(_back_attachment)
+
+	# Пространство скелета рига: вверх = -Z, вперёд = +Y, левая сторона персонажа = +X.
+	var rest := _skeleton.get_bone_global_rest(bone_idx)
+	var flat_normal := Vector3(0.0, -1.0, 0.0)                     # плоскость клинка — наружу от спины
+	var blade_dir := Vector3(-0.5, 0.0, -0.85).normalized()        # вверх и к правому плечу
+	var edge_dir := flat_normal.cross(blade_dir).normalized()
+	var sk_basis := Basis(flat_normal, blade_dir, edge_dir)
+	var sk_offset := Vector3(40.0, -70.0, 90.0)                    # относительно кости Spine2
+	var bone_world_scale := maxf(0.001, _back_attachment.global_transform.basis.get_scale().x)
+
+	_back_mount = Node3D.new()
+	_back_mount.name = "BackMount"
+	_back_mount.position = rest.basis.inverse() * sk_offset
+	_back_mount.basis = (rest.basis.inverse() * sk_basis).scaled(Vector3.ONE * (COMBAT_SWORD_BACK_SCALE / bone_world_scale))
+	_back_attachment.add_child(_back_mount)
+
+
+## Пересобирает меч на спине (со своими сколами по качеству). В руке — на спине ничего нет.
+func _refresh_back_sword() -> void:
+	if _back_mount == null:
+		return
+	for child in _back_mount.get_children():
+		_back_mount.remove_child(child)
+		child.queue_free()
+	if hotbar == null or not hotbar.has_method("has_weapon") or not hotbar.has_weapon():
+		return
+	if combat_mode and _sword_in_hand:
+		return
+	var w: Dictionary = hotbar.get_weapon_item()
+	var wm: Dictionary = w.get("meta", {}) if w.get("meta") is Dictionary else {}
+	var node := HeldItemRenderer.build_held_node(StringName(w.get("id", &"")), false, wm)
+	if node != null:
+		_back_mount.add_child(node)
+
+
+func _on_weapon_changed() -> void:
+	if combat_mode and (hotbar == null or not hotbar.has_weapon()):
+		_exit_combat()
+	_refresh_back_sword()
+	_sync_held_item()
+
+
+func _toggle_combat_mode() -> void:
+	if combat_mode:
+		_exit_combat()
+	else:
+		_enter_combat()
+
+
+func _enter_combat() -> void:
+	if hotbar == null or not hotbar.has_method("has_weapon") or not hotbar.has_weapon():
+		if hint_label != null:
+			hint_label.text = Loc.t("hints.no_weapon")
+		return
+	if _is_ui_open() or is_attacking:
+		return
+	combat_mode = true
+	_sword_in_hand = false
+	_lmb_down = false
+	_rmb_held = false
+	_combat_state = "attack"
+	_hide_placement_preview()
+	hotbar.set_combat_mode(true)
+	_default_hint_text = Loc.t("hints.combat_controls")
+	is_attacking = true
+	if anim.has_animation("combat_draw"):
+		anim.play("combat_draw", 0.1, COMBAT_DRAW_SPEED)
+		_draw_token += 1
+		var token := _draw_token
+		# Меч переходит со спины в руку примерно на 40% анимации доставания.
+		get_tree().create_timer(0.4 / COMBAT_DRAW_SPEED * 1.5).timeout.connect(func():
+			if combat_mode and token == _draw_token:
+				_sword_in_hand = true
+				_refresh_back_sword()
+				_sync_held_item())
+	else:
+		is_attacking = false
+		_sword_in_hand = true
+		_refresh_back_sword()
+	_sync_held_item()
+
+
+func _exit_combat() -> void:
+	if not combat_mode:
+		return
+	combat_mode = false
+	_sword_in_hand = false
+	_draw_token += 1
+	_lmb_down = false
+	_lunge_time_left = 0.0
+	_combat_state = ""
+	is_attacking = false
+	if hotbar != null and hotbar.has_method("set_combat_mode"):
+		hotbar.set_combat_mode(false)
+	_default_hint_text = Loc.t("hints.default_controls")
+	_refresh_back_sword()
+	_sync_held_item()
+	if anim != null:
+		anim.play("Idle", 0.15)
+
+
+## Выбор обычного (не силового) удара по модификаторам.
+func _combat_pick_light_attack() -> String:
+	if not is_on_floor() or Input.is_action_pressed("jump"):
+		return "combat_jump_atk"
+	if Input.is_key_pressed(KEY_CTRL):
+		return "combat_slash_ctrl"
+	if Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right"):
+		return "combat_slash_d"
+	if Input.is_action_pressed("move_forward"):
+		return "combat_slash_w"
+	return "combat_slash"
+
+
+## Запускает атаку мечом. `side` (-1 влево, +1 вправо) нужен для диагонального удара.
+func _start_combat_attack(attack_name: String, side: float) -> void:
+	if not combat_mode or not _sword_in_hand or is_attacking or not anim.has_animation(attack_name):
+		return
+	# Разворачиваемся к точке прицела (куда смотрит камера).
+	var fwd := -camera_pivot.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.0001:
+		fwd = fwd.normalized()
+		target_yaw = atan2(fwd.x, fwd.z)
+		model.rotation.y = target_yaw
+	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	var right := Vector3(-facing.z, 0.0, facing.x)
+
+	_lunge_time_left = 0.0
+	if COMBAT_LUNGES.has(attack_name):
+		var spec: Array = COMBAT_LUNGES[attack_name]
+		var dist := float(spec[0])
+		var dur := float(spec[1])
+		var dir := facing
+		if attack_name == "combat_slash_d":
+			dir = (facing * 0.55 + right * (0.85 * (side if side != 0.0 else 1.0))).normalized()
+		_lunge_dir = dir
+		_lunge_total = dur
+		_lunge_time_left = dur
+		_lunge_speed = 2.0 * dist / dur * speed_multiplier
+	if attack_name == "combat_jump_atk" and is_on_floor():
+		velocity.y = JUMP_VELOCITY * 0.9
+
+	is_attacking = true
+	_combat_state = "attack"
+	anim.play(attack_name, 0.08, COMBAT_ATTACK_SPEED)
+
+
+func _update_combat_animation() -> void:
+	if is_attacking:
+		return
+	var moving := Vector2(velocity.x, velocity.z).length() > 30.0
+	var state := "combat_idle"
+	if not is_on_floor():
+		state = "combat_jump"
+	elif Input.is_key_pressed(KEY_CTRL) and not _is_chat_open():
+		state = "combat_crouch"
+	elif moving:
+		state = "combat_run"
+	if state == _combat_state and (anim.is_playing() or not (state in COMBAT_LOOPED)):
+		return
+	_combat_state = state
+	if anim.has_animation(state):
+		anim.play(state, 0.15, 1.0)
+
+
 func _setup_held_item_mounts() -> void:
 	# 1. Крепление от 3-го лица на кость правой кисти Mixamo.
 	var sk := model.find_child("Skeleton3D", true, false) as Skeleton3D
@@ -1093,6 +1392,13 @@ func _setup_held_item_mounts() -> void:
 func _sync_held_item() -> void:
 	var item_id := _active_item_id()
 	var item_meta := _active_item_meta()
+	if combat_mode:
+		item_id = &""
+		item_meta = {}
+		if _sword_in_hand and hotbar != null and hotbar.has_method("get_weapon_item"):
+			var w: Dictionary = hotbar.get_weapon_item()
+			item_id = StringName(w.get("id", &""))
+			item_meta = w.get("meta", {}) if w.get("meta") is Dictionary else {}
 	if item_id == _equipped_item_id and item_meta == _equipped_item_meta:
 		_update_held_visibility()
 		return

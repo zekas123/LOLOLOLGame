@@ -9,6 +9,7 @@ extends CanvasLayer
 
 signal slot_selected(index: int)
 signal slot_changed(index: int)
+signal weapon_changed()
 
 const SLOT_COUNT := 5
 const SLOT_SIZE := 64.0
@@ -24,6 +25,10 @@ var _hud_root: Control
 var _column: VBoxContainer
 var _slots: Array[Panel] = []
 var _items: Array[Dictionary] = []
+# Оружейный слот [F]: отдельный от слотов 1–5, принимает только оружие.
+var _weapon_item: Dictionary = {"id": &"", "count": 0, "meta": {}}
+var _weapon_slot: HotbarSlot = null
+var _combat_mode := false
 var _last_wheel_time := 0.0
 # Некоторые мыши шлют несколько событий колеса на один щелчок. Гасим дребезг.
 const WHEEL_COOLDOWN := 0.06
@@ -67,6 +72,48 @@ func _ready() -> void:
 
 func get_selected() -> int:
 	return _selected
+
+## Содержимое оружейного слота (копия).
+func get_weapon_item() -> Dictionary:
+	return _weapon_item.duplicate(true)
+
+func has_weapon() -> bool:
+	return StringName(_weapon_item.get("id", &"")) != &"" and int(_weapon_item.get("count", 0)) > 0
+
+## Кладёт оружие в оружейный слот. Не оружие — игнорируется (возвращает false).
+func set_weapon_item(item_id: StringName, count: int = 1, meta: Dictionary = {}) -> bool:
+	if not ItemDB.is_weapon_item(item_id) or count <= 0:
+		return false
+	var clean_meta := meta.duplicate(true) if meta != null else {}
+	_weapon_item = {"id": item_id, "count": 1, "meta": clean_meta}
+	_refresh_weapon_slot()
+	weapon_changed.emit()
+	return true
+
+func clear_weapon_item() -> void:
+	_weapon_item = {"id": &"", "count": 0, "meta": {}}
+	_refresh_weapon_slot()
+	weapon_changed.emit()
+
+## Подсветка оружейного слота, когда включён боевой режим.
+func set_combat_mode(value: bool) -> void:
+	_combat_mode = value
+	_refresh_weapon_slot()
+	_apply_selection_visuals()
+
+func is_combat_mode() -> bool:
+	return _combat_mode
+
+func _refresh_weapon_slot() -> void:
+	if _weapon_slot == null:
+		return
+	_weapon_slot.set_weapon_slot_mode(true, _combat_mode)
+	var wid := StringName(_weapon_item.get("id", &""))
+	if wid == &"" or int(_weapon_item.get("count", 0)) <= 0:
+		_weapon_slot.clear_item()
+	else:
+		var wm: Dictionary = _weapon_item.get("meta", {})
+		_weapon_slot.set_item(ItemDB.icon_for(wid, wm), 1, wm)
 
 ## id предмета в активном слоте (пустая строка, если слот пуст).
 func get_selected_id() -> StringName:
@@ -289,7 +336,11 @@ func save_inventory_to_file() -> void:
 	if inv_node != null and inv_node.has_method("get_save_data"):
 		inv_data = inv_node.get_save_data()
 
-	var data := {"hotbar": hotbar_data, "inventory": inv_data}
+	var weapon_data := {"id": String(_weapon_item.get("id", &"")), "count": int(_weapon_item.get("count", 0))}
+	var wmeta: Dictionary = _weapon_item.get("meta", {})
+	if not wmeta.is_empty():
+		weapon_data["meta"] = wmeta.duplicate(true)
+	var data := {"hotbar": hotbar_data, "inventory": inv_data, "weapon": weapon_data}
 	var file = FileAccess.open("user://inventory_save.json", FileAccess.WRITE)
 	file.store_line(JSON.stringify(data))
 	file.close()
@@ -327,6 +378,15 @@ func load_inventory_from_save() -> void:
 					set_item(i, id, count, m)
 				else:
 					clear_item(i)
+
+	var weapon_saved = data.get("weapon", {})
+	if weapon_saved is Dictionary:
+		var w_id := StringName(weapon_saved.get("id", &""))
+		var w_meta: Dictionary = weapon_saved.get("meta", {}) if weapon_saved.get("meta") is Dictionary else {}
+		if w_id != &"" and int(weapon_saved.get("count", 0)) > 0:
+			set_weapon_item(w_id, 1, w_meta)
+		else:
+			clear_weapon_item()
 
 	var inv_data = data.get("inventory", [])
 	if inv_data is Array:
@@ -383,6 +443,14 @@ func _build_hud() -> void:
 	_column.add_theme_constant_override("separation", SLOT_GAP)
 	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_column)
+
+	_weapon_slot = HotbarSlot.new()
+	_weapon_slot.name = "WeaponSlot"
+	_weapon_slot.configure(SLOT_COUNT, SLOT_SIZE)
+	_weapon_slot.set_slot_label("F")
+	_weapon_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_column.add_child(_weapon_slot)
+	_refresh_weapon_slot()
 
 	for i in SLOT_COUNT:
 		var slot := HotbarSlot.new()
