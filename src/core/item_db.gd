@@ -25,6 +25,7 @@ const DEFAULT_MAX_STACK := 999
 ## id (StringName) -> ItemDef. Заполняется лениво при первом обращении.
 static var ITEMS: Dictionary = {}
 static var _loaded := false
+static var _grade_icon_cache: Dictionary = {}
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +136,108 @@ static func is_tool_item(id: StringName) -> bool:
 
 static func is_placeable_item(id: StringName) -> bool:
 	return kind(id) == "placeable"
+
+static func is_weapon_item(id: StringName) -> bool:
+	return kind(id) == "weapon"
+
+
+# ---------------------------------------------------------------------------
+# Качество (1..100), визуальные ступени сколов (1..4) и урон оружия
+# ---------------------------------------------------------------------------
+
+## Возвращает ступень визуального состояния (1..4) по качеству 1..100:
+##   1 (1..30)  — грубое, много глубоких сколов и обломанное остриё
+##   2 (31..65) — среднее, заметные зазубрины
+##   3 (66..92) — добротное, мелкая засечка
+##   4 (93..100) — идеальное каменное лезвие без сколов
+static func quality_grade(quality: int) -> int:
+	var q := clampi(quality, 1, 100)
+	if q >= 93:
+		return 4
+	if q >= 66:
+		return 3
+	if q >= 31:
+		return 2
+	return 1
+
+
+static func quality_grade_name(quality: int) -> String:
+	var g := quality_grade(quality)
+	return Loc.t("quality.grade_%d" % g)
+
+
+static func quality_color(quality: int) -> Color:
+	match quality_grade(quality):
+		4:
+			return Color(1.0, 0.86, 0.32, 1.0)
+		3:
+			return Color(0.46, 0.88, 0.98, 1.0)
+		2:
+			return Color(0.84, 0.90, 0.52, 1.0)
+		_:
+			return Color(0.95, 0.52, 0.44, 1.0)
+
+
+## Иконка предмета с учётом метаданных (`quality` -> иконка с нужным числом сколов).
+static func icon_for(id: StringName, meta: Dictionary = {}) -> Texture2D:
+	if not meta.is_empty() and meta.has("quality"):
+		var q := int(meta.get("quality", 0))
+		if q > 0 and (id == &"stone_blade" or id == &"stone_sword"):
+			var g := quality_grade(q)
+			var key := "%s_g%d" % [String(id), g]
+			if _grade_icon_cache.has(key):
+				return _grade_icon_cache[key]
+			var path := "res://assets/items/%s.png" % key
+			if ResourceLoader.exists(path):
+				var tex := ResourceLoader.load(path) as Texture2D
+				if tex != null:
+					_grade_icon_cache[key] = tex
+					return tex
+	return icon(id)
+
+
+## Расчёт урона оружия с учётом качества лезвия (для каменного меча: 8..22).
+static func weapon_damage(id: StringName, meta: Dictionary = {}) -> int:
+	var def = _item(id)
+	var base := 12 if def == null else int(def.base_damage)
+	if id == &"stone_sword":
+		if meta.has("quality"):
+			var q := clampi(int(meta.get("quality", 50)), 1, 100)
+			return int(round(lerpf(8.0, 22.0, float(q - 1) / 99.0)))
+		return 12
+	if meta.has("quality"):
+		var q := clampi(int(meta.get("quality", 50)), 1, 100)
+		return maxi(1, int(round(float(base) * lerpf(0.68, 1.45, float(q - 1) / 99.0))))
+	return base
+
+
+static func display_name_for(id: StringName, meta: Dictionary = {}) -> String:
+	var base := display_name(id)
+	if not meta.is_empty() and meta.has("quality"):
+		var q := clampi(int(meta.get("quality", 0)), 1, 100)
+		return Loc.t("quality.named_item", {"item": base, "quality": q}, "%s [%d/100]" % [base, q])
+	return base
+
+
+static func tooltip_for(id: StringName, meta: Dictionary = {}) -> String:
+	var base := display_name(id)
+	if not meta.is_empty() and meta.has("quality"):
+		var q := clampi(int(meta.get("quality", 0)), 1, 100)
+		var g_name := quality_grade_name(q)
+		if is_weapon_item(id):
+			var dmg := weapon_damage(id, meta)
+			return Loc.t("quality.weapon_tooltip", {
+				"item": base,
+				"quality": q,
+				"grade": g_name,
+				"damage": dmg,
+			})
+		return Loc.t("quality.item_tooltip", {
+			"item": base,
+			"quality": q,
+			"grade": g_name,
+		})
+	return base
 
 ## Все зарегистрированные id.
 static func all_ids() -> Array[StringName]:

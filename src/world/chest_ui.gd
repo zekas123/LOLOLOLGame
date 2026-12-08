@@ -304,15 +304,16 @@ func _withdraw(index: int, limit: int) -> void:
 	var item: Dictionary = _chest.call("get_slot", index)
 	var item_id := StringName(item.get("id", &""))
 	var count := int(item.get("count", 0))
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 	if item_id == &"" or count <= 0:
 		return
 	if limit > 0:
 		count = mini(limit, count)
-	var left: int = int(_hotbar.call("add_item_leftover", item_id, count))
+	var left: int = int(_hotbar.call("add_item_leftover", item_id, count, meta))
 	var moved := count - left
 	if moved <= 0:
 		return
-	_chest.call("set_slot", index, item_id, int(item.get("count", 0)) - moved)
+	_chest.call("set_slot", index, item_id, int(item.get("count", 0)) - moved, meta)
 	_refresh()
 
 
@@ -330,19 +331,20 @@ func _deposit(source: String, index: int, limit: int) -> void:
 		item = _hotbar.call("get_item", index) as Dictionary
 	var item_id := StringName(item.get("id", &""))
 	var count := int(item.get("count", 0))
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 	if item_id == &"" or count <= 0:
 		return
 	if limit > 0:
 		count = mini(limit, count)
-	var left: int = int(_chest.call("add_item", item_id, count))
+	var left: int = int(_chest.call("add_item", item_id, count, meta))
 	var moved := count - left
 	if moved <= 0:
 		return
 	var remaining := int(item.get("count", 0)) - moved
 	if source == "grid":
-		_inventory.call("set_grid_item", index, item_id, remaining)
+		_inventory.call("set_grid_item", index, item_id, remaining, meta)
 	elif remaining > 0:
-		_hotbar.call("set_item", index, item_id, remaining)
+		_hotbar.call("set_item", index, item_id, remaining, meta)
 	else:
 		_hotbar.call("clear_item", index)
 	_refresh()
@@ -381,8 +383,11 @@ func _draw_slot(slot: HotbarSlot, item: Dictionary) -> void:
 	var count := int(item.get("count", 0))
 	if item_id == &"" or count <= 0:
 		slot.clear_item()
+		slot.tooltip_text = ""
 		return
-	slot.set_item(ItemDB.icon(item_id), count)
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+	slot.set_item(ItemDB.icon_for(item_id, meta), count, meta)
+	slot.tooltip_text = ItemDB.tooltip_for(item_id, meta)
 
 
 func _close_other_uis() -> void:

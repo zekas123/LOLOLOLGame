@@ -15,6 +15,7 @@ enum Kind {
 	BLOCK,      # ставится как воксель в террейн
 	TOOL,       # копает / рубит
 	PLACEABLE,  # ставится отдельной 3D-сценой (верстак, пилорама…)
+	WEAPON,     # боевое оружие для оружейного слота [F] / 0
 }
 
 @export var id: StringName = &""
@@ -46,12 +47,15 @@ enum Kind {
 ## Какой интерфейс открывать по ПКМ (workbench, sawmill, grindstone…).
 @export var station_id: StringName = &""
 
+@export_group("Оружие")
+@export_range(1, 500, 1) var base_damage: int = 12
+
 @export_group("Скрипт предмета")
 ## Необязательный обработчик: наследуй от res://data/items/item_behavior.gd.
 @export var behavior: Script
 
 
-## Строка вида "block" / "tool" / "material" / "placeable".
+## Строка вида "block" / "tool" / "material" / "placeable" / "weapon".
 func kind_string() -> String:
 	match kind:
 		Kind.BLOCK:
@@ -60,6 +64,8 @@ func kind_string() -> String:
 			return "tool"
 		Kind.PLACEABLE:
 			return "placeable"
+		Kind.WEAPON:
+			return "weapon"
 	return "material"
 
 

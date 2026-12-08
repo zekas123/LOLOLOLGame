@@ -143,7 +143,7 @@ func open() -> void:
 	# Станции и инвентарь одновременно не показываем.
 	var parent := get_parent()
 	if parent != null:
-		for ui_name in ["WorkbenchUI", "SawmillUI", "GrindstoneUI", "ChestUI", "FurnaceUI"]:
+		for ui_name in ["WorkbenchUI", "SawmillUI", "GrindstoneUI", "ChestUI", "FurnaceUI", "SwordAssemblyUI"]:
 			var ui := parent.get_node_or_null(ui_name)
 			if ui != null and ui.has_method("is_open") and ui.is_open() and ui.has_method("close"):
 				ui.close()
@@ -224,27 +224,32 @@ func clear_slot(index: int) -> void:
 # ---------------------------------------------------------------------------
 
 ## Кладёт предмет в сетку. Возвращает остаток, который не поместился.
-func add_item_to_grid(item_id: StringName, amount: int) -> int:
+func add_item_to_grid(item_id: StringName, amount: int, meta: Dictionary = {}) -> int:
 	_ensure_grid_items()
 	if not ItemDB.has(item_id) or amount <= 0:
 		return amount
 
+	var clean_meta := meta.duplicate(true) if meta != null else {}
 	var cap := ItemDB.max_stack(item_id)
 	var left := amount
 
-	# 1. Докладываем в существующий стек.
-	for i in _grid_items.size():
-		if left <= 0:
-			break
-		if _grid_items[i].get("id", &"") != item_id:
-			continue
-		var current := int(_grid_items[i].get("count", 0))
-		if current >= cap:
-			continue
-		var add := mini(left, cap - current)
-		_grid_items[i]["count"] = current + add
-		_refresh_grid_slot(i)
-		left -= add
+	# 1. Докладываем в существующий стек (только при совпадающих meta).
+	if cap > 1:
+		for i in _grid_items.size():
+			if left <= 0:
+				break
+			if _grid_items[i].get("id", &"") != item_id:
+				continue
+			var slot_meta: Dictionary = _grid_items[i].get("meta", {}) if _grid_items[i].get("meta") is Dictionary else {}
+			if slot_meta != clean_meta:
+				continue
+			var current := int(_grid_items[i].get("count", 0))
+			if current >= cap:
+				continue
+			var add := mini(left, cap - current)
+			_grid_items[i]["count"] = current + add
+			_refresh_grid_slot(i)
+			left -= add
 
 	# 2. Занимаем пустые слоты.
 	for i in _grid_items.size():
@@ -253,7 +258,7 @@ func add_item_to_grid(item_id: StringName, amount: int) -> int:
 		if _grid_items[i].get("id", &"") != &"":
 			continue
 		var add := mini(left, cap)
-		_grid_items[i] = {"id": item_id, "count": add}
+		_grid_items[i] = {"id": item_id, "count": add, "meta": clean_meta.duplicate(true)}
 		_refresh_grid_slot(i)
 		left -= add
 
@@ -264,25 +269,27 @@ func add_item_to_grid(item_id: StringName, amount: int) -> int:
 func get_grid_item(index: int) -> Dictionary:
 	_ensure_grid_items()
 	if index < 0 or index >= _grid_items.size():
-		return {"id": &"", "count": 0}
-	return _grid_items[index].duplicate()
+		return {"id": &"", "count": 0, "meta": {}}
+	return _grid_items[index].duplicate(true)
 
 ## Количество слотов в сетке инвентаря.
 func get_grid_size() -> int:
 	_ensure_grid_items()
 	return _grid_items.size()
 
-## Записать предмет в конкретный слот сетки (используется окном сундука).
-func set_grid_item(index: int, item_id: StringName, count: int) -> void:
+## Записать предмет в конкретный слот сетки (используется окном сундука и станками).
+func set_grid_item(index: int, item_id: StringName, count: int, meta: Dictionary = {}) -> void:
 	_ensure_grid_items()
 	if index < 0 or index >= _grid_items.size():
 		return
 	if item_id == &"" or count <= 0:
-		_grid_items[index] = {"id": &"", "count": 0}
+		_grid_items[index] = {"id": &"", "count": 0, "meta": {}}
 	else:
+		var clean_meta := meta.duplicate(true) if meta != null else {}
 		_grid_items[index] = {
 			"id": item_id,
 			"count": mini(count, ItemDB.max_stack(item_id)),
+			"meta": clean_meta,
 		}
 	_refresh_grid_slot(index)
 	_refresh_craft_cards()
@@ -290,7 +297,7 @@ func set_grid_item(index: int, item_id: StringName, count: int) -> void:
 func _ensure_grid_items() -> void:
 	var wanted := maxi(_slots.size(), GRID_COLUMNS * GRID_ROWS)
 	while _grid_items.size() < wanted:
-		_grid_items.append({"id": &"", "count": 0})
+		_grid_items.append({"id": &"", "count": 0, "meta": {}})
 
 func _refresh_grid_slot(index: int) -> void:
 	if index < 0 or index >= _grid_items.size() or index >= _slots.size():
@@ -298,19 +305,26 @@ func _refresh_grid_slot(index: int) -> void:
 	var item := _grid_items[index]
 	var item_id: StringName = item.get("id", &"")
 	var count := int(item.get("count", 0))
-	var icon := ItemDB.icon(item_id)
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+	var icon := ItemDB.icon_for(item_id, meta)
 	var slot := _slots[index] as HotbarSlot
 	if icon == null or count <= 0:
 		slot.clear_item()
+		slot.tooltip_text = ""
 	else:
-		slot.set_item(icon, count)
+		slot.set_item(icon, count, meta)
+		slot.tooltip_text = ItemDB.tooltip_for(item_id, meta)
 
 ## Сохранить содержимое сетки инвентаря в массив (для сохранения между мирами).
 func get_save_data() -> Array:
 	var data := []
 	for i in _grid_items.size():
 		var item := _grid_items[i]
-		data.append({"id": String(item.get("id", &"")), "count": int(item.get("count", 0))})
+		var entry := {"id": String(item.get("id", &"")), "count": int(item.get("count", 0))}
+		var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+		if not m.is_empty():
+			entry["meta"] = m.duplicate(true)
+		data.append(entry)
 	return data
 
 ## Загрузить содержимое сетки инвентаря из массива (после смены мира).
@@ -323,9 +337,12 @@ func load_save_data(data: Array) -> void:
 			var item = data[i]
 			var id = StringName(item.get("id", &""))
 			var count = int(item.get("count", 0))
+			var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 			if id != &"" and count > 0:
-				_grid_items[i] = {"id": id, "count": count}
-				_refresh_grid_slot(i)
+				_grid_items[i] = {"id": id, "count": count, "meta": m.duplicate(true)}
+			else:
+				_grid_items[i] = {"id": &"", "count": 0, "meta": {}}
+			_refresh_grid_slot(i)
 	_refresh_craft_cards()
 
 ## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
@@ -334,18 +351,25 @@ func _clear_grid_slot(index: int) -> void:
 		return
 	var slot := _slots[index] as HotbarSlot
 	slot.clear_item()
+	slot.tooltip_text = ""
 	if index < _grid_items.size():
-		_grid_items[index] = {"id": &"", "count": 0}
+		_grid_items[index] = {"id": &"", "count": 0, "meta": {}}
 
 ## Пытается сложить два стека одного предмета.
 ## Возвращает {"merged": итоговое_количество, "remainder": что_не_поместилось}
-## Если предметы разные — возвращает пустой словарь.
+## Если предметы разные, нестакаемые или с разными meta — возвращает пустой словарь (для swap).
 func _try_merge_items(a: Dictionary, b: Dictionary) -> Dictionary:
 	var id_a := StringName(a.get("id", &""))
 	var id_b := StringName(b.get("id", &""))
 	if id_a == &"" or id_b == &"" or id_a != id_b:
 		return {}
 	var cap := ItemDB.max_stack(id_a)
+	if cap <= 1:
+		return {}
+	var meta_a: Dictionary = a.get("meta", {}) if a.get("meta") is Dictionary else {}
+	var meta_b: Dictionary = b.get("meta", {}) if b.get("meta") is Dictionary else {}
+	if meta_a != meta_b:
+		return {}
 	var total := int(a.get("count", 0)) + int(b.get("count", 0))
 	if total <= cap:
 		return {"merged": total, "remainder": 0}
@@ -404,6 +428,29 @@ func _input(event: InputEvent) -> void:
 	# через get_global_rect, чтобы не зависеть от того, какой слот получил событие).
 	if _is_open and event is InputEventMouseButton and not _is_craft_confirm_open():
 		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and _drag_index < 0:
+			var rmb_item_id: StringName = &""
+			var g_idx := _find_slot_under_cursor(mb.position)
+			if g_idx >= 0:
+				var gi := get_grid_item(g_idx)
+				if int(gi.get("count", 0)) > 0:
+					rmb_item_id = StringName(gi.get("id", &""))
+			if rmb_item_id == &"":
+				var hb_i := _find_hotbar_slot_under_cursor(mb.position)
+				if hb_i < 0 and _hotbar != null:
+					hb_i = _hotbar.find_slot_under_cursor(mb.position)
+				if hb_i >= 0 and _hotbar != null:
+					var hi: Dictionary = _hotbar.get_item(hb_i)
+					if int(hi.get("count", 0)) > 0:
+						rmb_item_id = StringName(hi.get("id", &""))
+			if rmb_item_id == &"sword_hilt":
+				var parent := get_parent()
+				if parent != null:
+					var asm_ui := parent.get_node_or_null("SwordAssemblyUI")
+					if asm_ui != null and asm_ui.has_method("open"):
+						asm_ui.call("open")
+						get_viewport().set_input_as_handled()
+						return
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:
 			# Проверяем слоты сетки инвентаря (используем screen_position для консистентности с event.position).
 			var grid_index := _find_slot_under_cursor(mb.position)
@@ -412,10 +459,11 @@ func _input(event: InputEvent) -> void:
 				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
 					_drag_source = "inventory"
 					_drag_index = grid_index
-					_drag_item = item.duplicate()
+					_drag_item = item.duplicate(true)
 					_drag_offset = mb.position - _slots[grid_index].get_screen_position()
 					_clear_grid_slot(grid_index)
-					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+					_drag_icon.texture = ItemDB.icon_for(item.get("id", &""), m)
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
 					_drag_icon.position = _slots[grid_index].get_screen_position()
 					_drag_icon.visible = true
@@ -428,10 +476,11 @@ func _input(event: InputEvent) -> void:
 				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
 					_drag_source = "hotbar"
 					_drag_index = hotbar_index
-					_drag_item = item.duplicate()
+					_drag_item = item.duplicate(true)
 					_drag_offset = mb.position - _hotbar_slots[hotbar_index].get_screen_position()
 					_hotbar.clear_item(hotbar_index)
-					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+					_drag_icon.texture = ItemDB.icon_for(item.get("id", &""), m)
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
 					_drag_icon.position = _hotbar_slots[hotbar_index].get_screen_position()
 					_drag_icon.visible = true
@@ -444,11 +493,12 @@ func _input(event: InputEvent) -> void:
 				if item.get("id", &"") != &"" and int(item.get("count", 0)) > 0:
 					_drag_source = "hotbar"
 					_drag_index = hud_hotbar_index
-					_drag_item = item.duplicate()
+					_drag_item = item.duplicate(true)
 					var hud_slot: HotbarSlot = _hotbar._slots[hud_hotbar_index] as HotbarSlot
 					_drag_offset = mb.position - hud_slot.get_screen_position()
 					_hotbar.clear_item(hud_hotbar_index)
-					_drag_icon.texture = ItemDB.icon(item.get("id", &""))
+					var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+					_drag_icon.texture = ItemDB.icon_for(item.get("id", &""), m)
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
 					_drag_icon.position = hud_slot.get_screen_position()
 					_drag_icon.visible = true
@@ -463,95 +513,89 @@ func _input(event: InputEvent) -> void:
 			var grid_target := _find_slot_under_cursor(mb.position)
 			var hotbar_target := _find_hotbar_slot_under_cursor(mb.position)
 			var hud_hotbar_target: int = _hotbar.find_slot_under_cursor(mb.position)
+			var drag_id := StringName(_drag_item.get("id", &""))
+			var drag_count := int(_drag_item.get("count", 0))
+			var drag_meta: Dictionary = _drag_item.get("meta", {}) if _drag_item.get("meta") is Dictionary else {}
 
 			if _drag_source == "inventory":
-				var drag_id := StringName(_drag_item.get("id", &""))
-				var drag_count := int(_drag_item.get("count", 0))
-				if hotbar_target >= 0:
-					var target: Dictionary = _hotbar.get_item(hotbar_target)
-					if StringName(target.get("id", &"")) == drag_id and drag_id != &"":
-						# Стекание: складываем counts, остаток остаётся в сетке.
-						var merge := _try_merge_items(_drag_item, target)
+				var hb_idx := hotbar_target if hotbar_target >= 0 else hud_hotbar_target
+				if hb_idx >= 0:
+					var target: Dictionary = _hotbar.get_item(hb_idx)
+					var merge := _try_merge_items(_drag_item, target)
+					if not merge.is_empty():
 						var merged := int(merge.get("merged", drag_count))
 						var remainder := int(merge.get("remainder", 0))
-						_hotbar.set_item(hotbar_target, drag_id, merged)
-						_grid_items[_drag_index] = {"id": drag_id, "count": remainder} if remainder > 0 else {"id": &"", "count": 0}
+						_hotbar.set_item(hb_idx, drag_id, merged, drag_meta)
+						_grid_items[_drag_index] = {"id": drag_id, "count": remainder, "meta": drag_meta.duplicate(true)} if remainder > 0 else {"id": &"", "count": 0, "meta": {}}
 					else:
-						_hotbar.set_item(hotbar_target, drag_id, drag_count)
-						_grid_items[_drag_index] = target
-					_refresh_grid_slot(_drag_index)
-				elif hud_hotbar_target >= 0:
-					var target: Dictionary = _hotbar.get_item(hud_hotbar_target)
-					if StringName(target.get("id", &"")) == drag_id and drag_id != &"":
-						var merge := _try_merge_items(_drag_item, target)
-						var merged := int(merge.get("merged", drag_count))
-						var remainder := int(merge.get("remainder", 0))
-						_hotbar.set_item(hud_hotbar_target, drag_id, merged)
-						_grid_items[_drag_index] = {"id": drag_id, "count": remainder} if remainder > 0 else {"id": &"", "count": 0}
-					else:
-						_hotbar.set_item(hud_hotbar_target, drag_id, drag_count)
-						_grid_items[_drag_index] = target
+						_hotbar.set_item(hb_idx, drag_id, drag_count, drag_meta)
+						var t_id := StringName(target.get("id", &""))
+						var t_cnt := int(target.get("count", 0))
+						var t_meta: Dictionary = target.get("meta", {}) if target.get("meta") is Dictionary else {}
+						_grid_items[_drag_index] = {"id": t_id, "count": t_cnt, "meta": t_meta.duplicate(true)} if (t_id != &"" and t_cnt > 0) else {"id": &"", "count": 0, "meta": {}}
 					_refresh_grid_slot(_drag_index)
 				elif grid_target >= 0 and grid_target != _drag_index:
 					var target_item := get_grid_item(grid_target)
-					if StringName(target_item.get("id", &"")) == drag_id and drag_id != &"":
-						# Стекание в сетке.
-						var merge := _try_merge_items(_drag_item, target_item)
+					var merge := _try_merge_items(_drag_item, target_item)
+					if not merge.is_empty():
 						var merged := int(merge.get("merged", drag_count))
 						var remainder := int(merge.get("remainder", 0))
-						_grid_items[_drag_index] = {"id": drag_id, "count": remainder} if remainder > 0 else {"id": &"", "count": 0}
-						_grid_items[grid_target] = {"id": drag_id, "count": merged}
+						_grid_items[_drag_index] = {"id": drag_id, "count": remainder, "meta": drag_meta.duplicate(true)} if remainder > 0 else {"id": &"", "count": 0, "meta": {}}
+						_grid_items[grid_target] = {"id": drag_id, "count": merged, "meta": drag_meta.duplicate(true)}
 					else:
-						# Меняем предметы местами в сетке.
-						_grid_items[_drag_index] = target_item
-						_grid_items[grid_target] = _drag_item.duplicate()
+						_grid_items[_drag_index] = target_item.duplicate(true)
+						_grid_items[grid_target] = _drag_item.duplicate(true)
 					_refresh_grid_slot(_drag_index)
 					_refresh_grid_slot(grid_target)
 				else:
-					# Цель не найдена — возвращаем предмет на исходный слот сетки.
-					_grid_items[_drag_index] = _drag_item.duplicate()
+					_grid_items[_drag_index] = _drag_item.duplicate(true)
 					_refresh_grid_slot(_drag_index)
 
 			elif _drag_source == "hotbar":
-				var drag_id := StringName(_drag_item.get("id", &""))
-				var drag_count := int(_drag_item.get("count", 0))
+				var hb_idx := hotbar_target if hotbar_target >= 0 else hud_hotbar_target
 				if grid_target >= 0:
 					var target: Dictionary = get_grid_item(grid_target)
-					if StringName(target.get("id", &"")) == drag_id and drag_id != &"":
-						var merge := _try_merge_items(_drag_item, target)
+					var merge := _try_merge_items(_drag_item, target)
+					if not merge.is_empty():
 						var merged := int(merge.get("merged", drag_count))
 						var remainder := int(merge.get("remainder", 0))
-						_grid_items[grid_target] = {"id": drag_id, "count": merged}
-						_hotbar.set_item(_drag_index, drag_id, remainder) if remainder > 0 else _hotbar.clear_item(_drag_index)
+						_grid_items[grid_target] = {"id": drag_id, "count": merged, "meta": drag_meta.duplicate(true)}
+						if remainder > 0:
+							_hotbar.set_item(_drag_index, drag_id, remainder, drag_meta)
+						else:
+							_hotbar.clear_item(_drag_index)
 					else:
-						_grid_items[grid_target] = _drag_item.duplicate()
-						_hotbar.set_item(_drag_index, StringName(target.get("id", &"")), int(target.get("count", 0)))
+						_grid_items[grid_target] = {"id": drag_id, "count": drag_count, "meta": drag_meta.duplicate(true)}
+						var t_id := StringName(target.get("id", &""))
+						var t_cnt := int(target.get("count", 0))
+						var t_meta: Dictionary = target.get("meta", {}) if target.get("meta") is Dictionary else {}
+						if t_id != &"" and t_cnt > 0:
+							_hotbar.set_item(_drag_index, t_id, t_cnt, t_meta)
+						else:
+							_hotbar.clear_item(_drag_index)
 					_refresh_grid_slot(grid_target)
-				elif hotbar_target >= 0 and hotbar_target != _drag_index:
-					var target_item: Dictionary = _hotbar.get_item(hotbar_target)
-					if StringName(target_item.get("id", &"")) == drag_id and drag_id != &"":
-						var merge := _try_merge_items(_drag_item, target_item)
+				elif hb_idx >= 0 and hb_idx != _drag_index:
+					var target_item: Dictionary = _hotbar.get_item(hb_idx)
+					var merge := _try_merge_items(_drag_item, target_item)
+					if not merge.is_empty():
 						var merged := int(merge.get("merged", drag_count))
 						var remainder := int(merge.get("remainder", 0))
-						_hotbar.set_item(hotbar_target, drag_id, merged)
-						_hotbar.set_item(_drag_index, drag_id, remainder) if remainder > 0 else _hotbar.clear_item(_drag_index)
+						_hotbar.set_item(hb_idx, drag_id, merged, drag_meta)
+						if remainder > 0:
+							_hotbar.set_item(_drag_index, drag_id, remainder, drag_meta)
+						else:
+							_hotbar.clear_item(_drag_index)
 					else:
-						_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-						_hotbar.set_item(hotbar_target, drag_id, drag_count)
-				elif hud_hotbar_target >= 0 and hud_hotbar_target != _drag_index:
-					var target_item: Dictionary = _hotbar.get_item(hud_hotbar_target)
-					if StringName(target_item.get("id", &"")) == drag_id and drag_id != &"":
-						var merge := _try_merge_items(_drag_item, target_item)
-						var merged := int(merge.get("merged", drag_count))
-						var remainder := int(merge.get("remainder", 0))
-						_hotbar.set_item(hud_hotbar_target, drag_id, merged)
-						_hotbar.set_item(_drag_index, drag_id, remainder) if remainder > 0 else _hotbar.clear_item(_drag_index)
-					else:
-						_hotbar.set_item(_drag_index, StringName(target_item.get("id", &"")), int(target_item.get("count", 0)))
-						_hotbar.set_item(hud_hotbar_target, drag_id, drag_count)
+						var t_id := StringName(target_item.get("id", &""))
+						var t_cnt := int(target_item.get("count", 0))
+						var t_meta: Dictionary = target_item.get("meta", {}) if target_item.get("meta") is Dictionary else {}
+						if t_id != &"" and t_cnt > 0:
+							_hotbar.set_item(_drag_index, t_id, t_cnt, t_meta)
+						else:
+							_hotbar.clear_item(_drag_index)
+						_hotbar.set_item(hb_idx, drag_id, drag_count, drag_meta)
 				else:
-					# Цель не найдена — возвращаем предмет на исходный слот хотбара.
-					_hotbar.set_item(_drag_index, drag_id, drag_count)
+					_hotbar.set_item(_drag_index, drag_id, drag_count, drag_meta)
 
 			_drag_index = -1
 			_drag_source = ""
@@ -915,7 +959,8 @@ func _consume_item(item_id: StringName, amount: int) -> bool:
 			if new_count <= 0:
 				_hotbar.clear_item(i)
 			else:
-				_hotbar.set_item(i, item_id, new_count)
+				var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+				_hotbar.set_item(i, item_id, new_count, m)
 			left -= take
 
 	_ensure_grid_items()
@@ -929,9 +974,10 @@ func _consume_item(item_id: StringName, amount: int) -> bool:
 		var take := mini(left, count)
 		var new_count := count - take
 		if new_count <= 0:
-			_grid_items[i] = {"id": &"", "count": 0}
+			_grid_items[i] = {"id": &"", "count": 0, "meta": {}}
 		else:
-			_grid_items[i] = {"id": item_id, "count": new_count}
+			var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+			_grid_items[i] = {"id": item_id, "count": new_count, "meta": m.duplicate(true)}
 		_refresh_grid_slot(i)
 		left -= take
 
@@ -1280,14 +1326,15 @@ func _sync_hotbar_slot(index: int) -> void:
 	if _hotbar == null or index < 0 or index >= _hotbar_slots.size():
 		return
 	var data: Dictionary = _hotbar.get_item(index)
-	var icon: Texture2D = data.get("icon")
 	var item_id: StringName = data.get("id", &"")
+	var meta: Dictionary = data.get("meta", {}) if data.get("meta") is Dictionary else {}
+	var icon: Texture2D = ItemDB.icon_for(item_id, meta) if item_id != &"" else null
 	if icon == null:
 		_hotbar_slots[index].clear_item()
 		_hotbar_slots[index].tooltip_text = Loc.t("hud.slot_tooltip", {"num": index + 1})
 	else:
-		_hotbar_slots[index].set_item(icon, int(data.get("count", 0)))
-		_hotbar_slots[index].tooltip_text = ItemDB.display_name(item_id)
+		_hotbar_slots[index].set_item(icon, int(data.get("count", 0)), meta)
+		_hotbar_slots[index].tooltip_text = ItemDB.tooltip_for(item_id, meta)
 	# Любое изменение хотбара (добыча, трата, выдача) влияет на доступность крафта.
 	_refresh_craft_cards()
 
@@ -1388,6 +1435,7 @@ func _make_slot(size: float) -> HotbarSlot:
 	var slot := HotbarSlot.new()
 	slot.name = "GridSlot"
 	slot.configure(0, size)
+	slot.set_slot_label("")
 	slot.mouse_filter = Control.MOUSE_FILTER_STOP
 	return slot
 

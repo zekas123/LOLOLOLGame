@@ -8,15 +8,23 @@ const BG := Color(0.10, 0.105, 0.13, 1.0)
 const BORDER := Color(0.24, 0.25, 0.32, 1.0)
 const BG_ACTIVE := Color(0.15, 0.17, 0.27, 1.0)
 const BORDER_ACTIVE := Color(0.56, 0.63, 1.0, 1.0)
+const BG_WEAPON := Color(0.13, 0.105, 0.095, 1.0)
+const BORDER_WEAPON := Color(0.46, 0.34, 0.24, 1.0)
+const BG_COMBAT := Color(0.26, 0.12, 0.10, 1.0)
+const BORDER_COMBAT := Color(1.0, 0.56, 0.26, 1.0)
 const NUMBER_COLOR := Color(0.52, 0.55, 0.66, 1.0)
 const NUMBER_ACTIVE := Color(0.93, 0.95, 1.0, 1.0)
+const NUMBER_COMBAT := Color(1.0, 0.84, 0.46, 1.0)
 
 var index := 0
 var active := false
+var is_weapon_slot := false
+var combat_active := false
 
 var _icon: TextureRect
 var _count: Label
 var _number: Label
+var _quality_badge: Label
 
 
 ## Создаёт содержимое слота. Вызывается один раз после new().
@@ -64,6 +72,35 @@ func configure(slot_index: int, slot_size: float) -> void:
 	_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_number)
 
+	_quality_badge = Label.new()
+	_quality_badge.name = "QualityBadge"
+	_quality_badge.text = ""
+	_quality_badge.visible = false
+	_quality_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_quality_badge.offset_left = -40.0
+	_quality_badge.offset_top = 3.0
+	_quality_badge.offset_right = -5.0
+	_quality_badge.offset_bottom = 19.0
+	_quality_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_quality_badge.add_theme_font_size_override("font_size", 10)
+	_quality_badge.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_quality_badge.add_theme_constant_override("shadow_offset_x", 1)
+	_quality_badge.add_theme_constant_override("shadow_offset_y", 1)
+	_quality_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_quality_badge)
+
+	_apply_style()
+
+
+func set_slot_label(label_text: String) -> void:
+	if _number != null:
+		_number.text = label_text
+		_number.visible = not label_text.is_empty()
+
+
+func set_weapon_slot_mode(weapon_mode: bool, is_combat_on: bool = false) -> void:
+	is_weapon_slot = weapon_mode
+	combat_active = is_combat_on
 	_apply_style()
 
 
@@ -74,11 +111,12 @@ func set_active(value: bool) -> void:
 	_apply_style()
 
 
-func set_item(icon: Texture2D, amount: int = 0) -> void:
+func set_item(icon: Texture2D, amount: int = 0, meta: Dictionary = {}) -> void:
 	if _icon == null:
 		return
 	_icon.texture = icon
 	_set_amount(amount)
+	_set_meta(meta)
 
 
 func clear_item() -> void:
@@ -86,6 +124,7 @@ func clear_item() -> void:
 		return
 	_icon.texture = null
 	_set_amount(0)
+	_set_meta({})
 
 
 func has_item() -> bool:
@@ -98,14 +137,42 @@ func _set_amount(amount: int) -> void:
 	_count.visible = show_count
 
 
+func _set_meta(meta: Dictionary) -> void:
+	if _quality_badge == null:
+		return
+	if meta.is_empty() or not meta.has("quality"):
+		_quality_badge.text = ""
+		_quality_badge.visible = false
+		return
+	var q := clampi(int(meta.get("quality", 0)), 1, 100)
+	_quality_badge.text = ("★%d" % q) if q >= 93 else str(q)
+	var col := Color(0.95, 0.52, 0.44)
+	if q >= 93:
+		col = Color(1.0, 0.86, 0.32)
+	elif q >= 66:
+		col = Color(0.46, 0.88, 0.98)
+	elif q >= 31:
+		col = Color(0.84, 0.90, 0.52)
+	_quality_badge.add_theme_color_override("font_color", col)
+	_quality_badge.visible = true
+
+
 func _apply_style() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = BG_ACTIVE if active else BG
-	style.border_color = BORDER_ACTIVE if active else BORDER
-	style.set_border_width_all(2 if active else 1)
+	if is_weapon_slot:
+		style.bg_color = BG_COMBAT if combat_active else BG_WEAPON
+		style.border_color = BORDER_COMBAT if combat_active else BORDER_WEAPON
+		style.set_border_width_all(2 if combat_active else 1)
+	else:
+		style.bg_color = BG_ACTIVE if active else BG
+		style.border_color = BORDER_ACTIVE if active else BORDER
+		style.set_border_width_all(2 if active else 1)
 	style.set_corner_radius_all(4)
 	style.anti_aliasing = true
 	add_theme_stylebox_override("panel", style)
 
 	if _number != null:
-		_number.add_theme_color_override("font_color", NUMBER_ACTIVE if active else NUMBER_COLOR)
+		if is_weapon_slot:
+			_number.add_theme_color_override("font_color", NUMBER_COMBAT if combat_active else Color(0.86, 0.68, 0.48))
+		else:
+			_number.add_theme_color_override("font_color", NUMBER_ACTIVE if active else NUMBER_COLOR)

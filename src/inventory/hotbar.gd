@@ -34,7 +34,7 @@ func _ready() -> void:
 	layer = 5
 
 	for i in SLOT_COUNT:
-		_items.append({"id": &"", "icon": null, "count": 0})
+		_items.append({"id": &"", "icon": null, "count": 0, "meta": {}})
 
 	_build_hud()
 	_apply_selection_visuals()
@@ -72,6 +72,13 @@ func get_selected() -> int:
 func get_selected_id() -> StringName:
 	return StringName(_items[_selected].get("id", &""))
 
+func get_selected_meta() -> Dictionary:
+	var m = _items[_selected].get("meta", {})
+	return (m as Dictionary).duplicate(true) if m is Dictionary else {}
+
+func get_selected_item() -> Dictionary:
+	return get_item(_selected)
+
 func select(index: int) -> void:
 	var wanted := clampi(index, 0, SLOT_COUNT - 1)
 	if wanted == _selected:
@@ -81,61 +88,67 @@ func select(index: int) -> void:
 	_apply_selection_visuals()
 	slot_selected.emit(_selected)
 
-func set_item(index: int, item_id: StringName, count: int = 1) -> void:
+func set_item(index: int, item_id: StringName, count: int = 1, meta: Dictionary = {}) -> void:
 	if index < 0 or index >= SLOT_COUNT:
 		return
-	if not ItemDB.has(item_id):
+	if not ItemDB.has(item_id) or count <= 0:
 		clear_item(index)
 		return
-	var icon := ItemDB.icon(item_id)
-	_items[index] = {"id": item_id, "icon": icon, "count": count}
-	_slots[index].set_item(icon, count)
+	var clean_meta := meta.duplicate(true) if meta != null else {}
+	var icon := ItemDB.icon_for(item_id, clean_meta)
+	_items[index] = {"id": item_id, "icon": icon, "count": count, "meta": clean_meta}
+	_slots[index].set_item(icon, count, clean_meta)
 	slot_changed.emit(index)
 
 func clear_item(index: int) -> void:
 	if index < 0 or index >= SLOT_COUNT:
 		return
-	_items[index] = {"id": &"", "icon": null, "count": 0}
+	_items[index] = {"id": &"", "icon": null, "count": 0, "meta": {}}
 	_slots[index].clear_item()
 	slot_changed.emit(index)
 
 ## Добавить предмет по id. Сначала заполняет хотбар, затем — сетку инвентаря.
 ## Возвращает true, если удалось положить хотя бы часть.
-func add_item(item_id: StringName, amount: int = 1) -> bool:
+func add_item(item_id: StringName, amount: int = 1, meta: Dictionary = {}) -> bool:
 	if not ItemDB.has(item_id) or amount <= 0:
 		return false
-	return add_item_leftover(item_id, amount) < amount
+	return add_item_leftover(item_id, amount, meta) < amount
 
 ## То же, но возвращает точный остаток, который не поместился.
-func add_item_leftover(item_id: StringName, amount: int) -> int:
+func add_item_leftover(item_id: StringName, amount: int, meta: Dictionary = {}) -> int:
 	if not ItemDB.has(item_id) or amount <= 0:
 		return amount
 
-	var left := _add_to_hotbar(item_id, amount)
+	var left := _add_to_hotbar(item_id, amount, meta)
 	if left > 0:
-		left = _add_to_inventory_grid(item_id, left)
+		left = _add_to_inventory_grid(item_id, left, meta)
 	return left
 
 ## Возвращает остаток, который не поместился в хотбар.
-func _add_to_hotbar(item_id: StringName, amount: int) -> int:
-	var icon := ItemDB.icon(item_id)
+func _add_to_hotbar(item_id: StringName, amount: int, meta: Dictionary = {}) -> int:
+	var clean_meta := meta.duplicate(true) if meta != null else {}
+	var icon := ItemDB.icon_for(item_id, clean_meta)
 	var cap := ItemDB.max_stack(item_id)
 	var left := amount
 
-	# 1. Докладываем в существующий стек того же предмета.
-	for i in SLOT_COUNT:
-		if left <= 0:
-			break
-		if _items[i].id != item_id:
-			continue
-		var current: int = _items[i].count
-		if current >= cap:
-			continue
-		var add := mini(left, cap - current)
-		_items[i] = {"id": item_id, "icon": icon, "count": current + add}
-		_slots[i].set_item(icon, current + add)
-		slot_changed.emit(i)
-		left -= add
+	# 1. Докладываем в существующий стек того же предмета (только при совпадающих meta).
+	if cap > 1:
+		for i in SLOT_COUNT:
+			if left <= 0:
+				break
+			if _items[i].id != item_id:
+				continue
+			var slot_meta: Dictionary = _items[i].get("meta", {}) if _items[i].get("meta") is Dictionary else {}
+			if slot_meta != clean_meta:
+				continue
+			var current: int = _items[i].count
+			if current >= cap:
+				continue
+			var add := mini(left, cap - current)
+			_items[i] = {"id": item_id, "icon": icon, "count": current + add, "meta": clean_meta.duplicate(true)}
+			_slots[i].set_item(icon, current + add, clean_meta)
+			slot_changed.emit(i)
+			left -= add
 
 	# 2. Кладём в первый пустой слот.
 	for i in SLOT_COUNT:
@@ -144,28 +157,29 @@ func _add_to_hotbar(item_id: StringName, amount: int) -> int:
 		if _items[i].id != &"":
 			continue
 		var add := mini(left, cap)
-		_items[i] = {"id": item_id, "icon": icon, "count": add}
-		_slots[i].set_item(icon, add)
+		var slot_meta := clean_meta.duplicate(true)
+		_items[i] = {"id": item_id, "icon": icon, "count": add, "meta": slot_meta}
+		_slots[i].set_item(icon, add, slot_meta)
 		slot_changed.emit(i)
 		left -= add
 
 	return left
 
 ## Остаток уходит в сетку инвентаря (если она есть рядом).
-func _add_to_inventory_grid(item_id: StringName, amount: int) -> int:
+func _add_to_inventory_grid(item_id: StringName, amount: int, meta: Dictionary = {}) -> int:
 	var parent := get_parent()
 	if parent == null:
 		return amount
 	var inventory := parent.get_node_or_null("Inventory")
 	if inventory == null or not inventory.has_method("add_item_to_grid"):
 		return amount
-	return inventory.add_item_to_grid(item_id, amount)
+	return inventory.add_item_to_grid(item_id, amount, meta)
 
 func get_item(index: int) -> Dictionary:
 	if index < 0 or index >= SLOT_COUNT:
-		return {"id": &"", "icon": null, "count": 0}
-	# Возвращаем копию, чтобы внешний код не мог модифицировать внутреннее состояние
-	return _items[index].duplicate()
+		return {"id": &"", "icon": null, "count": 0, "meta": {}}
+	# Возвращаем глубокую копию, чтобы внешний код не мог модифицировать внутреннее состояние
+	return _items[index].duplicate(true)
 
 func set_hud_visible(value: bool) -> void:
 	if _hud_root != null:
@@ -264,7 +278,11 @@ func save_inventory_to_file() -> void:
 	var hotbar_data := []
 	for i in SLOT_COUNT:
 		var item := _items[i]
-		hotbar_data.append({"id": String(item.id), "count": item.count})
+		var entry := {"id": String(item.id), "count": item.count}
+		var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+		if not m.is_empty():
+			entry["meta"] = m.duplicate(true)
+		hotbar_data.append(entry)
 
 	var inv_data := []
 	var inv_node := _find_node_by_name(get_tree().current_scene, "Inventory")
@@ -304,8 +322,11 @@ func load_inventory_from_save() -> void:
 				var item = hotbar_data[i]
 				var id = StringName(item.get("id", &""))
 				var count = int(item.get("count", 0))
+				var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 				if id != &"" and count > 0:
-					set_item(i, id, count)
+					set_item(i, id, count, m)
+				else:
+					clear_item(i)
 
 	var inv_data = data.get("inventory", [])
 	if inv_data is Array:
@@ -382,7 +403,8 @@ func _build_hud() -> void:
 	_hud_root.add_child(_world_button)
 
 	# Определяем индекс текущей сцены по пути.
-	var current_path := get_tree().current_scene.scene_file_path
+	var cur_scene := get_tree().current_scene
+	var current_path := cur_scene.scene_file_path if cur_scene != null else ""
 	for i in _world_scenes.size():
 		if current_path == _world_scenes[i]:
 			_world_scene_index = i

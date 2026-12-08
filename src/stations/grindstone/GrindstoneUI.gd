@@ -523,6 +523,7 @@ func _withdraw_from_station(index: int, limit: int) -> void:
 	var item: Dictionary = _station.call("get_slot", index)
 	var item_id := StringName(item.get("id", &""))
 	var count := int(item.get("count", 0))
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 	if item_id == &"" or count <= 0:
 		return
 	if limit > 0:
@@ -531,9 +532,9 @@ func _withdraw_from_station(index: int, limit: int) -> void:
 	var taken := int(_station.call("decrement_slot", index, count))
 	if taken <= 0:
 		return
-	var leftover := int(_hotbar.call("add_item_leftover", item_id, taken))
+	var leftover := int(_hotbar.call("add_item_leftover", item_id, taken, meta))
 	if leftover > 0:
-		_station.call("_add_to_slot", index, item_id, leftover)
+		_station.call("_add_to_slot", index, item_id, leftover, meta)
 
 
 func _deposit_to_station(source: String, index: int, limit: int) -> void:
@@ -551,6 +552,7 @@ func _deposit_to_station(source: String, index: int, limit: int) -> void:
 
 	var item_id := StringName(item.get("id", &""))
 	var count := int(item.get("count", 0))
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 	if item_id == &"" or count <= 0:
 		return
 
@@ -563,24 +565,29 @@ func _deposit_to_station(source: String, index: int, limit: int) -> void:
 			_show_local_msg(Loc.t("grindstone.msg_wrong_input"), MUTED)
 		return
 
+	if item_id == &"stone_blade" and int(meta.get("quality", 0)) >= 100:
+		_show_local_msg(Loc.t("grindstone.msg_blade_100_max"), GOLD)
+		return
+
 	var slot0: Dictionary = _station.call("get_slot", 0)
 	var slot0_id := StringName(slot0.get("id", &""))
 	var slot0_count := int(slot0.get("count", 0))
-	if slot0_id != &"" and slot0_count > 0 and slot0_id != item_id:
+	var slot0_meta: Dictionary = slot0.get("meta", {}) if slot0.get("meta") is Dictionary else {}
+	if slot0_id != &"" and slot0_count > 0 and (slot0_id != item_id or slot0_meta != meta or ItemDB.max_stack(item_id) <= 1):
 		_show_local_msg(Loc.t("grindstone.msg_slot_busy"), WARN)
 		return
 
 	var to_move := mini(limit, count) if limit > 0 else count
-	var left := int(_station.call("add_item_leftover", item_id, to_move))
+	var left := int(_station.call("add_item_leftover", item_id, to_move, meta))
 	var moved := to_move - left
 	if moved <= 0:
 		return
 
 	var remaining := count - moved
 	if source == "grid":
-		_inventory.call("set_grid_item", index, item_id, remaining)
+		_inventory.call("set_grid_item", index, item_id, remaining, meta)
 	elif remaining > 0:
-		_hotbar.call("set_item", index, item_id, remaining)
+		_hotbar.call("set_item", index, item_id, remaining, meta)
 	else:
 		_hotbar.call("clear_item", index)
 
@@ -617,9 +624,11 @@ func _refresh() -> void:
 	var auto_batch := bool(_station.call("is_auto_batch"))
 	var prog := float(_station.call("get_progress"))
 	var active_id := StringName(_station.call("get_active_input_id"))
+	var active_meta: Dictionary = _station.call("get_active_input_meta") if _station.has_method("get_active_input_meta") else {}
 	var slot0: Dictionary = _station.call("get_slot", 0)
 	var in_id := StringName(slot0.get("id", &""))
 	var in_count := int(slot0.get("count", 0))
+	var in_meta: Dictionary = slot0.get("meta", {}) if slot0.get("meta") is Dictionary else {}
 	var blocker := String(_station.call("get_blocker_reason"))
 	var can_start := bool(_station.call("can_start"))
 
@@ -630,7 +639,7 @@ func _refresh() -> void:
 		if working and active_id != &"":
 			var suffix := Loc.t("grindstone.mode_auto") if auto_batch else ""
 			_state_label.text = Loc.t("grindstone.state_working", {
-				"item": ItemDB.display_name(active_id),
+				"item": ItemDB.display_name_for(active_id, active_meta),
 				"progress": int(prog * 100.0),
 				"mode": suffix,
 			})
@@ -640,7 +649,7 @@ func _refresh() -> void:
 			_state_label.add_theme_color_override("font_color", WARN)
 		elif in_id != &"" and in_count > 0:
 			_state_label.text = Loc.t("grindstone.state_ready", {
-				"item": ItemDB.display_name(in_id),
+				"item": ItemDB.display_name_for(in_id, in_meta),
 				"count": in_count,
 			})
 			_state_label.add_theme_color_override("font_color", TEXT)
@@ -650,6 +659,7 @@ func _refresh() -> void:
 
 	# Описание рецепта и шансов
 	var preview_id := active_id if (working and active_id != &"") else in_id
+	var preview_meta := active_meta if (working and active_id != &"") else in_meta
 	if _odds_label != null:
 		if preview_id != &"" and bool(_station.call("is_valid_input", preview_id)):
 			var rec: Dictionary = _station.call("get_recipe_for", preview_id)
@@ -662,6 +672,26 @@ func _refresh() -> void:
 					"time": t,
 				})
 				_odds_label.add_theme_color_override("font_color", GOOD)
+			elif preview_id == &"stone_blade_blank":
+				var k_val := float(_station.call("get_blade_quality_exponent")) if _station.has_method("get_blade_quality_exponent") else 2.5
+				_odds_label.text = Loc.t("grindstone.odds_blade_blank", {
+					"target": ItemDB.display_name(succ_id),
+					"exp": "%.1f" % k_val,
+					"time": t,
+				})
+				_odds_label.add_theme_color_override("font_color", GOOD)
+			elif preview_id == &"stone_blade":
+				var fail_pct := 100 - chance_pct
+				var fail_id := StringName(rec.get("fail_id", &"pebble"))
+				var cur_q := clampi(int(preview_meta.get("quality", 25)), 1, 100)
+				_odds_label.text = Loc.t("grindstone.odds_blade_regrind", {
+					"quality": cur_q,
+					"chance": chance_pct,
+					"fail": fail_pct,
+					"scrap": ItemDB.display_name(fail_id),
+					"time": t,
+				})
+				_odds_label.add_theme_color_override("font_color", WARN)
 			else:
 				var fail_pct := 100 - chance_pct
 				var fail_id := StringName(rec.get("fail_id", &""))
@@ -738,15 +768,18 @@ func _draw_slot(slot: HotbarSlot, item: Dictionary) -> void:
 	var count := int(item.get("count", 0))
 	if item_id == &"" or count <= 0:
 		slot.clear_item()
+		slot.tooltip_text = ""
 		return
-	slot.set_item(ItemDB.icon(item_id), count)
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+	slot.set_item(ItemDB.icon_for(item_id, meta), count, meta)
+	slot.tooltip_text = ItemDB.tooltip_for(item_id, meta)
 
 
 func _close_other_uis() -> void:
 	var parent := get_parent()
 	if parent == null:
 		return
-	for node_name in ["Inventory", "WorkbenchUI", "SawmillUI", "ChestUI", "FurnaceUI"]:
+	for node_name in ["Inventory", "WorkbenchUI", "SawmillUI", "ChestUI", "FurnaceUI", "SwordAssemblyUI"]:
 		var ui := parent.get_node_or_null(node_name)
 		if ui != null and ui.has_method("is_open") and ui.is_open() \
 				and ui.has_method("close"):

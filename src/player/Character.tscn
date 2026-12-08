@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://src/stations/grindstone/GrindstoneUI.tscn" id="7_grindstone_ui"]
 [ext_resource type="Script" path="res://src/world/chest_ui.gd" id="8_chest_ui"]
 [ext_resource type="Script" path="res://src/world/furnace_ui.gd" id="9_furnace_ui"]
+[ext_resource type="Script" path="res://src/ui/sword_assembly_ui.gd" id="10_sword_assembly_ui"]
 
 [sub_resource type="BoxShape3D" id="CharShape"]
 size = Vector3(0.6, 2, 0.6)
@@ -83,3 +84,6 @@ script = ExtResource("8_chest_ui")
 
 [node name="FurnaceUI" type="CanvasLayer" parent="."]
 script = ExtResource("9_furnace_ui")
+
+[node name="SwordAssemblyUI" type="CanvasLayer" parent="."]
+script = ExtResource("10_sword_assembly_ui")

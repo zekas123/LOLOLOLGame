@@ -96,6 +96,7 @@ const HeldItemRenderer := preload("res://src/player/held_item_renderer.gd")
 @onready var grindstone_ui: CanvasLayer = $GrindstoneUI
 @onready var chest_ui: CanvasLayer = $ChestUI
 @onready var furnace_ui: CanvasLayer = $FurnaceUI
+@onready var sword_assembly_ui: CanvasLayer = $SwordAssemblyUI
 @onready var hint_label: Label = $CrosshairLayer/Hint
 
 var creative_inv: Node
@@ -151,6 +152,7 @@ var _skeleton: Skeleton3D = null
 var _left_hand_bone := -1
 var _fp_mount: Node3D = null
 var _equipped_item_id: StringName = &"__uninitialized__"
+var _equipped_item_meta: Dictionary = {}
 var _fp_bob_phase := 0.0
 var _fp_equip_offset := 0.0
 
@@ -350,6 +352,8 @@ func _physics_process(delta: float) -> void:
 				hint_label.text = Loc.t("hints.stick_on_stone")
 			else:
 				hint_label.text = _default_hint_text
+		elif _active_item_id() == &"sword_hilt":
+			hint_label.text = Loc.t("hints.hilt_assemble_hint")
 		else:
 			hint_label.text = _default_hint_text
 
@@ -591,6 +595,10 @@ func _input(event: InputEvent) -> void:
 				return
 			# ПКМ по сундуку открывает окно хранилища.
 			if mb.pressed and _try_open_chest():
+				_rmb_held = false
+				return
+			# ПКМ с деревянной рукоятью меча в руке открывает окно выбора лезвия (сборка меча).
+			if mb.pressed and _try_open_sword_assembly():
 				_rmb_held = false
 				return
 			_rmb_held = mb.pressed
@@ -965,6 +973,15 @@ func _try_open_furnace() -> bool:
 	furnace_ui.open(target)
 	return true
 
+## ПКМ с деревянной рукоятью меча в руке открывает окно сборки меча.
+func _try_open_sword_assembly() -> bool:
+	if _active_item_id() != &"sword_hilt":
+		return false
+	if sword_assembly_ui == null or not sword_assembly_ui.has_method("open"):
+		return false
+	sword_assembly_ui.open()
+	return true
+
 ## id предмета в активном слоте хотбара (пустая строка, если слот пуст).
 func _active_item_id() -> StringName:
 	if hotbar == null or not hotbar.has_method("get_item"):
@@ -973,6 +990,15 @@ func _active_item_id() -> StringName:
 	if int(item.get("count", 0)) <= 0:
 		return &""
 	return StringName(item.get("id", &""))
+
+func _active_item_meta() -> Dictionary:
+	if hotbar == null or not hotbar.has_method("get_item"):
+		return {}
+	var item: Dictionary = hotbar.get_item(hotbar.get_selected())
+	if int(item.get("count", 0)) <= 0:
+		return {}
+	var m = item.get("meta", {})
+	return (m as Dictionary).duplicate(true) if m is Dictionary else {}
 
 ## id инструмента в активном слоте (пустая строка, если там не инструмент).
 func _active_tool_id() -> StringName:
@@ -1066,10 +1092,12 @@ func _setup_held_item_mounts() -> void:
 
 func _sync_held_item() -> void:
 	var item_id := _active_item_id()
-	if item_id == _equipped_item_id:
+	var item_meta := _active_item_meta()
+	if item_id == _equipped_item_id and item_meta == _equipped_item_meta:
 		_update_held_visibility()
 		return
 	_equipped_item_id = item_id
+	_equipped_item_meta = item_meta.duplicate(true)
 	_fp_equip_offset = -9.0
 
 	if _hand_mount != null:
@@ -1077,7 +1105,7 @@ func _sync_held_item() -> void:
 			_hand_mount.remove_child(child)
 			child.queue_free()
 		if item_id != &"":
-			var node_3p := HeldItemRenderer.build_held_node(item_id, false)
+			var node_3p := HeldItemRenderer.build_held_node(item_id, false, item_meta)
 			if node_3p != null:
 				_hand_mount.add_child(node_3p)
 
@@ -1086,7 +1114,7 @@ func _sync_held_item() -> void:
 			_fp_mount.remove_child(child)
 			child.queue_free()
 		if item_id != &"":
-			var node_1p := HeldItemRenderer.build_held_node(item_id, true)
+			var node_1p := HeldItemRenderer.build_held_node(item_id, true, item_meta)
 			if node_1p != null:
 				_fp_mount.add_child(node_1p)
 
@@ -1386,6 +1414,8 @@ func _is_ui_open() -> bool:
 	if chest_ui != null and chest_ui.has_method("is_open") and chest_ui.is_open():
 		return true
 	if furnace_ui != null and furnace_ui.has_method("is_open") and furnace_ui.is_open():
+		return true
+	if sword_assembly_ui != null and sword_assembly_ui.has_method("is_open") and sword_assembly_ui.is_open():
 		return true
 	return false
 

@@ -60,8 +60,9 @@ func _deactivate() -> void:
 			item = _saved_hotbar[i]
 		var id: StringName = item.get("id", &"")
 		var count: int = int(item.get("count", 0))
+		var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 		if id != &"" and count > 0:
-			hotbar.set_item(i, id, count)
+			hotbar.set_item(i, id, count, meta)
 		else:
 			hotbar.clear_item(i)
 	# Возвращаем сетку инвентаря.

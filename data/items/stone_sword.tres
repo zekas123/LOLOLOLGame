@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/stone_sword.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"stone_sword"
+display_name = "Каменный меч"
+description = "Собранный каменный меч на деревянной рукояти. Экипируй в оружейный слот [F], чтобы перейти в боевой режим."
+icon = ExtResource("1_icon")
+kind = 4
+max_stack = 1
+base_damage = 14

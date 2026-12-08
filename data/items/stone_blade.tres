@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/stone_blade.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+[ext_resource type="PackedScene" path="res://assets/models/weapons/stone_blade_g3.glb" id="3_model"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"stone_blade"
+display_name = "Каменное лезвие"
+description = "Отшлифованное каменное лезвие (качество 1–100). Можно вставить в рукоять по ПКМ или рискнуть переточить на станке."
+icon = ExtResource("1_icon")
+max_stack = 1
+model_3d = ExtResource("3_model")

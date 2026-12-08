@@ -39,16 +39,72 @@ const BLOCK_COLORS := {
 
 static var _extruded_cache: Dictionary = {} # StringName -> Node3D prototype / ArrayMesh
 static var _block_mesh_cache: Dictionary = {} # int -> ArrayMesh
+static var _weapon_scene_cache: Dictionary = {} # String -> PackedScene
+
+
+static func _load_weapon_scene(res_path: String) -> PackedScene:
+	if _weapon_scene_cache.has(res_path):
+		return _weapon_scene_cache[res_path]
+	if not ResourceLoader.exists(res_path):
+		return null
+	var sc := ResourceLoader.load(res_path) as PackedScene
+	if sc != null:
+		_weapon_scene_cache[res_path] = sc
+	return sc
 
 
 ## Собирает готовый Node3D для заданного `item_id` (или null, если слот пуст).
 ## `for_first_person = true` отключает отбрасывание теней от viewmodel на самого игрока.
-static func build_held_node(item_id: StringName, for_first_person: bool = false) -> Node3D:
+static func build_held_node(item_id: StringName, for_first_person: bool = false, meta: Dictionary = {}) -> Node3D:
 	if item_id == &"" or not ItemDB.has(item_id):
 		return null
 
 	var holder := Node3D.new()
 	holder.name = "Held_" + String(item_id)
+
+	# 0. Модульная 3D-сборка каменного меча и каменных лезвий с реальными 3D-сколами по качеству!
+	if item_id == &"stone_sword":
+		var q := clampi(int(meta.get("quality", 75)), 1, 100)
+		var grade := ItemDB.quality_grade(q)
+		var hilt_sc := _load_weapon_scene("res://assets/models/weapons/sword_hilt.glb")
+		var blade_sc := _load_weapon_scene("res://assets/models/weapons/stone_blade_g%d.glb" % grade)
+		var added := 0
+		var parts: Array[PackedScene] = [hilt_sc, blade_sc]
+		for part_sc in parts:
+			if part_sc == null:
+				continue
+			var inst: Node = part_sc.instantiate()
+			if inst is Node3D:
+				var part := inst as Node3D
+				_strip_physics_and_scripts(part)
+				part.scale = Vector3.ONE * TOOL_WORLD_SCALE
+				holder.add_child(part)
+				added += 1
+			elif inst != null:
+				inst.free()
+		if added > 0:
+			if for_first_person:
+				_disable_shadows_recursive(holder)
+			return holder
+
+	if item_id == &"stone_blade":
+		var q := clampi(int(meta.get("quality", 75)), 1, 100)
+		var grade := ItemDB.quality_grade(q)
+		var blade_sc := _load_weapon_scene("res://assets/models/weapons/stone_blade_g%d.glb" % grade)
+		if blade_sc != null:
+			var inst := blade_sc.instantiate()
+			if inst is Node3D:
+				var part := inst as Node3D
+				_strip_physics_and_scripts(part)
+				part.scale = Vector3.ONE * TOOL_WORLD_SCALE
+				# Смещаем хвостовик лезвия вниз в ладонь, т.к. рукояти ещё нет.
+				part.position = Vector3(0.0, -19.0, 0.0)
+				holder.add_child(part)
+				if for_first_person:
+					_disable_shadows_recursive(holder)
+				return holder
+			elif inst != null:
+				inst.free()
 
 	# 1. Устанавливаемая постройка (верстак, печь, сундук, пилорама, точило…) —
 	# проверяем ДО `model_3d`, т.к. у построек из Item Creator в `model_3d` лежит полноразмерное здание.
@@ -84,6 +140,8 @@ static func build_held_node(item_id: StringName, for_first_person: bool = false)
 			var model := inst as Node3D
 			_strip_physics_and_scripts(model)
 			model.scale = Vector3.ONE * TOOL_WORLD_SCALE
+			if item_id == &"stone_blade_blank":
+				model.position = Vector3(0.0, -19.0, 0.0)
 			holder.add_child(model)
 			if for_first_person:
 				_disable_shadows_recursive(holder)
@@ -92,7 +150,7 @@ static func build_held_node(item_id: StringName, for_first_person: bool = false)
 			inst.free()
 
 	# 4. Ресурсы, слитки, руды и любые предметы с 2D-иконкой — 3D-выдавленный спрайт.
-	var tex := ItemDB.icon(item_id)
+	var tex := ItemDB.icon_for(item_id, meta)
 	if tex != null:
 		var ext := _build_extruded_icon_node(item_id, tex)
 		if ext != null:
