@@ -2,6 +2,12 @@ res://data/items/axe.tres
 res://data/items/boards.tres
 res://data/items/chest.tres
 res://data/items/coal.tres
+res://data/items/copper.tres
+res://data/items/copper_tier1.tres
+res://data/items/copper_tier2.tres
+res://data/items/copper_tier3.tres
+res://data/items/copper_tier4.tres
+res://data/items/copper_tier5.tres
 res://data/items/diamond.tres
 res://data/items/earth.tres
 res://data/items/emerald.tres

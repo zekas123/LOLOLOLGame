@@ -10,12 +10,22 @@ const ItemDB := preload("res://src/core/item_db.gd")
 const SMELT_TIME := 10.0
 const SMELT_ENERGY_PER_SEC := 10.0
 
-# Рецепты плавки: руда -> результат. Добавлять новые руды сюда.
+# Рецепты плавки: руда -> предмет результата (в слоте печи до забора).
 var _smelting_recipes := {
 	&"iron": &"iron_ingot",
+	&"copper": &"copper_tier1",
+}
+
+# Шансы тиров при заборе результата из слота 2 (роллится отдельно на каждую штуку).
+var _pickup_tier_tables := {
+	&"copper_tier1": [
+		{"id": &"copper_tier5", "chance": 0.70},
+		{"id": &"copper_tier4", "chance": 0.30},
+	],
 }
 
 var _slots: Array[Dictionary] = []
+var _rng := RandomNumberGenerator.new()
 var _fuel_energy: float = 0.0
 var _max_fuel_energy: float = 0.0
 var _smelt_progress: float = 0.0
@@ -26,6 +36,7 @@ var _current_ore_id: StringName = &"" # Какая руда плавится с�
 
 func _ready() -> void:
 	super()
+	_rng.randomize()
 	_ensure_slots()
 
 
@@ -44,8 +55,12 @@ func _process(delta: float) -> void:
 		_smelt_progress += delta / SMELT_TIME
 
 		if _smelt_progress >= 1.0:
-			# Готово — добавляем результат в слот 2.
+			# Готово — добавляем результат в слот 2 (если там нет другого предмета).
 			var result_id: StringName = _smelting_recipes.get(_current_ore_id, &"")
+			if not _can_output(result_id):
+				_smelt_progress = 1.0
+				_is_smelting = false
+				return
 			var result_slot := _slots[2]
 			var result_count := int(result_slot.get("count", 0))
 			var cap := ItemDB.max_stack(result_id)
@@ -85,7 +100,7 @@ func _process(delta: float) -> void:
 
 		if ore_count > 0:
 			var result_id: StringName = _smelting_recipes.get(ore_id, &"")
-			if result_id != &"":
+			if result_id != &"" and _can_output(result_id):
 				# Если есть остаток энергии — используем его, топливо не тратим.
 				if _fuel_energy <= 0.0:
 					# Нужно новое топливо из слота 0.
@@ -239,6 +254,9 @@ func _fuel_energy_value(item_id: StringName) -> float:
 func clear_furnace(hotbar: Node, inventory: Node) -> void:
 	_ensure_slots()
 	for i in _slots.size():
+		if i == 2:
+			withdraw_result(0, hotbar, inventory)
+			continue
 		var item := _slots[i]
 		var item_id := StringName(item.get("id", &""))
 		var count := int(item.get("count", 0))
@@ -252,6 +270,67 @@ func clear_furnace(hotbar: Node, inventory: Node) -> void:
 	_max_fuel_energy = 0.0
 	_ore_in_process = 0
 	_current_ore_id = &""
+
+
+## Проверяет, можно ли положить result_id в слот результата (пуст или тот же предмет не до капа).
+func _can_output(result_id: StringName) -> bool:
+	_ensure_slots()
+	if result_id == &"":
+		return false
+	var cur_id := StringName(_slots[2].get("id", &""))
+	var cur_count := int(_slots[2].get("count", 0))
+	if cur_id == &"" or cur_count <= 0:
+		return true
+	return cur_id == result_id and cur_count < ItemDB.max_stack(result_id)
+
+
+## Забрать результат из слота 2: каждая отдельная штука роллит свой тир независимо.
+## limit <= 0 — забрать весь стак (ЛКМ / очистка печи), limit > 0 — забрать limit штук (ПКМ = 1).
+func withdraw_result(limit: int, hotbar: Node, inventory: Node) -> int:
+	_ensure_slots()
+	var slot_id := StringName(_slots[2].get("id", &""))
+	var count := int(_slots[2].get("count", 0))
+	if slot_id == &"" or count <= 0:
+		return 0
+
+	var want := count if limit <= 0 else mini(limit, count)
+	var given := 0
+	for _i in want:
+		var rolled_id := _roll_pickup_item(slot_id)
+		if _give_one_to_player(rolled_id, hotbar, inventory):
+			given += 1
+		else:
+			break
+
+	var remaining := count - given
+	if remaining > 0:
+		_slots[2] = {"id": slot_id, "count": remaining}
+	else:
+		_slots[2] = {"id": &"", "count": 0}
+	return given
+
+
+func _roll_pickup_item(slot_id: StringName) -> StringName:
+	if not _pickup_tier_tables.has(slot_id):
+		return slot_id
+	var table: Array = _pickup_tier_tables[slot_id]
+	var r := _rng.randf()
+	var acc := 0.0
+	for entry in table:
+		acc += float(entry.get("chance", 0.0))
+		if r < acc:
+			return StringName(entry.get("id", slot_id))
+	if not table.is_empty():
+		return StringName(table[-1].get("id", slot_id))
+	return slot_id
+
+
+func _give_one_to_player(item_id: StringName, hotbar: Node, inventory: Node) -> bool:
+	if hotbar != null and hotbar.has_method("add_item_leftover"):
+		return int(hotbar.call("add_item_leftover", item_id, 1)) == 0
+	if inventory != null and inventory.has_method("add_item_to_grid"):
+		return int(inventory.call("add_item_to_grid", item_id, 1)) == 0
+	return false
 
 
 func _return_item(item_id: StringName, count: int, hotbar: Node, inventory: Node) -> void:

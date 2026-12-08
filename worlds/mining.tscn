@@ -39,6 +39,7 @@ flat_world = true
 flat_height_cells = 96
 bedrock_layers = 4
 ore_veins_coal = 1600
+ore_veins_copper = 1450
 ore_veins_iron = 1300
 ore_veins_silver = 650
 ore_veins_gold = 600

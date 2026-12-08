@@ -33,9 +33,10 @@ const SILVER := 11
 ## Несокрушимый пол на дне мира. Добыть его нельзя, он держит игрока
 ## внутри мира и не даёт провалиться в пустоту.
 const BEDROCK := 12
+const COPPER := 13
 
 ## Все типы руд — удобно для проверок и настроек инструментов.
-const ORE_TYPES := [COAL, IRON, GOLD, DIAMOND, RUBY, EMERALD, SILVER]
+const ORE_TYPES := [COAL, COPPER, IRON, GOLD, DIAMOND, RUBY, EMERALD, SILVER]
 
 # 8 углов ячейки Surface Nets (в воксельных единицах).
 const CORNER_POS := [
@@ -110,6 +111,7 @@ const HILLS := [
 @export var stone_color := Color(0.44, 0.44, 0.46)
 @export var wood_color := Color(0.55, 0.35, 0.20)
 @export var coal_color := Color(0.14, 0.14, 0.17)
+@export var copper_color := Color(0.85, 0.43, 0.22)
 @export var iron_color := Color(0.78, 0.55, 0.33)
 @export var gold_color := Color(0.96, 0.78, 0.18)
 @export var diamond_color := Color(0.35, 0.86, 0.96)
@@ -121,6 +123,7 @@ const HILLS := [
 @export_group("Руды")
 ## Сколько жил каждого типа пытаться разместить в мире.
 @export var ore_veins_coal: int = 320
+@export var ore_veins_copper: int = 290
 @export var ore_veins_iron: int = 260
 @export var ore_veins_silver: int = 130
 @export var ore_veins_gold: int = 120
@@ -162,6 +165,7 @@ func _apply_world_preset() -> void:
 			mountain_frequency = 0.00022
 			mountain_roughness = 1.2
 			ore_veins_coal = 320
+			ore_veins_copper = 290
 			ore_veins_iron = 260
 			ore_veins_silver = 130
 			ore_veins_gold = 120
@@ -182,6 +186,7 @@ func _apply_world_preset() -> void:
 			mountain_mask_threshold = 1.0
 			mountain_height_cells = 0.0
 			ore_veins_coal = 160
+			ore_veins_copper = 145
 			ore_veins_iron = 130
 			ore_veins_silver = 65
 			ore_veins_gold = 60
@@ -203,6 +208,7 @@ func _apply_world_preset() -> void:
 			mountain_height_cells = 0.0
 			# Руды по всей глубине шахты.
 			ore_veins_coal = 1600
+			ore_veins_copper = 1450
 			ore_veins_iron = 1300
 			ore_veins_silver = 650
 			ore_veins_gold = 600
@@ -225,6 +231,7 @@ func _apply_world_preset() -> void:
 			mountain_frequency = 0.00018
 			mountain_roughness = 1.4
 			ore_veins_coal = 200
+			ore_veins_copper = 190
 			ore_veins_iron = 180
 			ore_veins_silver = 100
 			ore_veins_gold = 80
@@ -512,6 +519,7 @@ func _ore_defs() -> Array:
 		var span := maxi(6, mini(flat_height_cells, world_height) - bedrock_layers - 2)
 		return [
 			{"type": COAL, "count": ore_veins_coal, "depth_min": 3, "depth_max": maxi(4, int(span * 0.20)), "radius": 1.7},
+			{"type": COPPER, "count": ore_veins_copper, "depth_min": 4, "depth_max": maxi(5, int(span * 0.28)), "radius": 1.65},
 			{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": maxi(6, int(span * 0.32)), "radius": 1.6},
 			{"type": SILVER, "count": ore_veins_silver, "depth_min": 9, "depth_max": maxi(10, int(span * 0.48)), "radius": 1.4},
 			{"type": GOLD, "count": ore_veins_gold, "depth_min": 13, "depth_max": maxi(14, int(span * 0.62)), "radius": 1.5},
@@ -521,6 +529,7 @@ func _ore_defs() -> Array:
 		]
 	return [
 		{"type": COAL, "count": ore_veins_coal, "depth_min": 4, "depth_max": 9, "radius": 1.7},
+		{"type": COPPER, "count": ore_veins_copper, "depth_min": 4, "depth_max": 11, "radius": 1.65},
 		{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": 12, "radius": 1.6},
 		{"type": SILVER, "count": ore_veins_silver, "depth_min": 7, "depth_max": 15, "radius": 1.4},
 		{"type": GOLD, "count": ore_veins_gold, "depth_min": 8, "depth_max": 18, "radius": 1.5},
@@ -884,6 +893,8 @@ func _surface_vertex(cx: int, cy: int, cz: int, base_x: int, base_z: int):
 		base = wood_color
 	elif type == COAL:
 		base = stone_color.lerp(coal_color, 0.85)
+	elif type == COPPER:
+		base = stone_color.lerp(copper_color, 0.85)
 	elif type == IRON:
 		base = stone_color.lerp(iron_color, 0.8)
 	elif type == GOLD:
@@ -1049,6 +1060,7 @@ func _give_loot(loot: Dictionary) -> void:
 	# Руды: каждая — отдельный материал.
 	var ore_drops := {
 		COAL: &"coal",
+		COPPER: &"copper",
 		IRON: &"iron",
 		GOLD: &"gold",
 		DIAMOND: &"diamond",

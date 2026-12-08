@@ -70,6 +70,7 @@ const DIAMOND := 8
 const RUBY := 9
 const EMERALD := 10
 const SILVER := 11
+const COPPER := 13
 
 # Блоки из хотбара ставятся прямо в воксельный террейн (см. try_place),
 # поэтому отдельных сцен блоков больше не нужно.

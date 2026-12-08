@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bh8r5t50frsu8"
-path="res://.godot/imported/copper_teer1.png-30a9fb6cea99dd21466b66bcdac8001e.ctex"
+uid="uid://df7gtt1b4hmdv"
+path="res://.godot/imported/copper_tier1.png-a145444f039845cd8c59d7c02e5992b7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://на потом/copper_teer1.png"
-dest_files=["res://.godot/imported/copper_teer1.png-30a9fb6cea99dd21466b66bcdac8001e.ctex"]
+source_file="res://assets/items/copper_tier1.png"
+dest_files=["res://.godot/imported/copper_tier1.png-a145444f039845cd8c59d7c02e5992b7.ctex"]
 
 [params]
 

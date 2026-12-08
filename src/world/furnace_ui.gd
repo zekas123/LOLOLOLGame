@@ -361,15 +361,15 @@ func _on_player_slot_input(event: InputEvent, source: String, index: int) -> voi
 func _withdraw_from_furnace(index: int, limit: int) -> void:
 	if _furnace == null or _hotbar == null:
 		return
+	if index == 2 and _furnace.has_method("withdraw_result"):
+		_furnace.call("withdraw_result", limit, _hotbar, _inventory)
+		return
 	var item: Dictionary = _furnace.call("get_slot", index)
 	var item_id := StringName(item.get("id", &""))
 	var count := int(item.get("count", 0))
 	if item_id == &"" or count <= 0:
 		return
-	# Из слота результата можно забрать только 1 штуку за раз.
-	if index == 2:
-		count = mini(1, count)
-	elif limit > 0:
+	if limit > 0:
 		count = mini(limit, count)
 
 	# Забираем из печи (работает и со слотом результата).
