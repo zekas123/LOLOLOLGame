@@ -14,6 +14,7 @@ const STATION_ID := &"grindstone"
 const SLOT_COUNT := 3
 
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const RECIPES := {
 	&"stone": {
@@ -185,15 +186,15 @@ func get_blocker_reason() -> String:
 	if in_id == &"" or in_count <= 0:
 		return ""
 	if not RECIPES.has(in_id):
-		return "Этот предмет нельзя шлифовать"
+		return Loc.t("grindstone.blocker_invalid")
 	var recipe: Dictionary = RECIPES[in_id]
 	var success_id := StringName(recipe.get("success_id", &""))
 	var max_amt := int(recipe.get("max_amount", 1))
 	if not _slot_can_fit(1, success_id, max_amt):
-		return "Освободи слот «Готово» (или нажми «На след. тир»)"
+		return Loc.t("grindstone.blocker_output_full")
 	var fail_id := StringName(recipe.get("fail_id", &""))
 	if fail_id != &"" and not _slot_can_fit(2, fail_id, 1):
-		return "Слот «Отбраковка» переполнен — забери крицу"
+		return Loc.t("grindstone.blocker_scrap_full")
 	return ""
 
 
@@ -243,17 +244,17 @@ func _finish_active_item() -> void:
 		_add_to_slot(1, success_id, amount)
 		_session_success += 1
 		if int(recipe.get("tier_to", 0)) == 1:
-			_push_event("★ ИДЕАЛЬНО! Выточен «%s»!" % ItemDB.display_name(success_id), "jackpot")
+			_push_event(Loc.t("grindstone.ev_jackpot", {"item": ItemDB.display_name(success_id)}), "jackpot")
 		elif amount > 1:
-			_push_event("✦ Готово: «%s» ×%d" % [ItemDB.display_name(success_id), amount], "success")
+			_push_event(Loc.t("grindstone.ev_done_multi", {"item": ItemDB.display_name(success_id), "amount": amount}), "success")
 		else:
-			_push_event("✦ Успех! Получен «%s»" % ItemDB.display_name(success_id), "success")
+			_push_event(Loc.t("grindstone.ev_success", {"item": ItemDB.display_name(success_id)}), "success")
 	else:
 		var fail_id := StringName(recipe.get("fail_id", &""))
 		if fail_id != &"":
 			_add_to_slot(2, fail_id, 1)
 		_session_fail += 1
-		_push_event("✕ Трещина при доводке → «%s»" % ItemDB.display_name(fail_id), "fail")
+		_push_event(Loc.t("grindstone.ev_fail", {"item": ItemDB.display_name(fail_id)}), "fail")
 
 
 func _push_event(text: String, kind: String) -> void:
@@ -298,7 +299,7 @@ func promote_output_to_input() -> int:
 	else:
 		_slots[1] = {"id": &"", "count": 0}
 	reset_session_stats()
-	_push_event("↻ Переложено на следующий этап: «%s» ×%d" % [ItemDB.display_name(out_id), move], "info")
+	_push_event(Loc.t("grindstone.ev_promoted", {"item": ItemDB.display_name(out_id), "count": move}), "info")
 	return move
 
 

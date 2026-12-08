@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const PEACH_SLOTS := 3
 const GRID_COLUMNS := 9
@@ -41,6 +42,24 @@ func _ready() -> void:
 		_inventory = parent.get_node_or_null("Inventory")
 	_build()
 	_root.visible = false
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	var was_open := _is_open
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+		_root = null
+	_fuel_slots.clear()
+	_grid_slots.clear()
+	_hotbar_slots.clear()
+	_build()
+	_root.visible = was_open
+	if was_open:
+		_refresh()
 
 
 func is_open() -> bool:
@@ -95,11 +114,14 @@ func _process(_delta: float) -> void:
 		if _fuel_label != null and _furnace.has_method("is_smelting") and _furnace.has_method("get_fuel_ratio") and _furnace.has_method("get_smelt_progress"):
 			var ratio := float(_furnace.call("get_fuel_ratio"))
 			var smelt := float(_furnace.call("get_smelt_progress"))
-			var state := "Горит" if _furnace.call("is_smelting") else "Готов к плавке"
+			var state := Loc.t("furnace.state_burning") if _furnace.call("is_smelting") else Loc.t("furnace.state_ready")
 			if _furnace.has_method("get_status_hint"):
 				state = String(_furnace.call("get_status_hint"))
-			_fuel_label.text = "Энергия: %d%%  Плавка: %d%%  %s" % [
-				int(ratio * 100), int(smelt * 100), state]
+			_fuel_label.text = Loc.t("furnace.status_line", {
+				"energy": int(ratio * 100),
+				"smelt": int(smelt * 100),
+				"state": state,
+			})
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +166,7 @@ func _build() -> void:
 	col.add_child(header)
 
 	var title := Label.new()
-	title.text = "ПЕЧЬ"
+	title.text = Loc.t("furnace.title")
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", TEXT)
 	header.add_child(title)
@@ -154,7 +176,7 @@ func _build() -> void:
 	header.add_child(header_spacer)
 
 	var close_top := Button.new()
-	close_top.text = "Закрыть"
+	close_top.text = Loc.t("common.close")
 	close_top.add_theme_font_size_override("font_size", 13)
 	close_top.pressed.connect(close)
 	header.add_child(close_top)
@@ -169,7 +191,11 @@ func _build() -> void:
 	slots_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	furnace_box.add_child(slots_row)
 
-	var slot_labels := ["Топливо", "Руда", "Результат"]
+	var slot_labels := [
+		Loc.t("furnace.slot_fuel"),
+		Loc.t("furnace.slot_ore"),
+		Loc.t("furnace.slot_result"),
+	]
 	for i in PEACH_SLOTS:
 		var cell := VBoxContainer.new()
 		cell.add_theme_constant_override("separation", 4)
@@ -192,7 +218,7 @@ func _build() -> void:
 	furnace_box.add_child(energy_hb)
 
 	var energy_label := Label.new()
-	energy_label.text = "Энергия топлива:"
+	energy_label.text = Loc.t("furnace.energy_label")
 	energy_label.add_theme_font_size_override("font_size", 12)
 	energy_label.add_theme_color_override("font_color", MUTED)
 	energy_hb.add_child(energy_label)
@@ -216,7 +242,7 @@ func _build() -> void:
 	furnace_box.add_child(smelt_hb)
 
 	var smelt_label := Label.new()
-	smelt_label.text = "Плавка руды:"
+	smelt_label.text = Loc.t("furnace.smelt_label")
 	smelt_label.add_theme_font_size_override("font_size", 12)
 	smelt_label.add_theme_color_override("font_color", MUTED)
 	smelt_hb.add_child(smelt_label)
@@ -234,19 +260,19 @@ func _build() -> void:
 	smelt_hb.add_child(_smelt_bar)
 
 	_fuel_label = Label.new()
-	_fuel_label.text = "Готов к плавке"
+	_fuel_label.text = Loc.t("furnace.state_ready")
 	_fuel_label.add_theme_font_size_override("font_size", 12)
 	_fuel_label.add_theme_color_override("font_color", TEXT)
 	furnace_box.add_child(_fuel_label)
 
 	var hint := Label.new()
-	hint.text = "ЛКМ — перенести стак · ПКМ — одна штука · в результат нельзя класть"
+	hint.text = Loc.t("furnace.hint")
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
 
-	col.add_child(_section_label("ИНВЕНТАРЬ ИГРОКА"))
+	col.add_child(_section_label(Loc.t("common.player_inventory")))
 
 	var player_grid := GridContainer.new()
 	player_grid.columns = GRID_COLUMNS
@@ -282,14 +308,14 @@ func _build() -> void:
 	buttons.add_child(buttons_spacer)
 
 	var clear_button := Button.new()
-	clear_button.text = "Очистить печь"
+	clear_button.text = Loc.t("furnace.clear_btn")
 	clear_button.custom_minimum_size = Vector2(130.0, 34.0)
 	clear_button.add_theme_font_size_override("font_size", 13)
 	clear_button.pressed.connect(_clear_furnace)
 	buttons.add_child(clear_button)
 
 	var close_button := Button.new()
-	close_button.text = "Закрыть"
+	close_button.text = Loc.t("common.close")
 	close_button.custom_minimum_size = Vector2(110.0, 34.0)
 	close_button.add_theme_font_size_override("font_size", 13)
 	close_button.pressed.connect(close)

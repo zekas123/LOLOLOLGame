@@ -6,6 +6,7 @@ extends PlacedStructure
 
 const SLOT_COUNT := 3
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const SMELT_TIME := 10.0
 const SMELT_ENERGY_PER_SEC := 10.0
@@ -265,17 +266,20 @@ func is_empty() -> bool:
 func get_status_hint() -> String:
 	_ensure_slots()
 	if _is_smelting:
-		return "Горит"
+		return Loc.t("furnace.state_burning")
 	var ore_id := StringName(_slots[1].get("id", &""))
 	var ore_count := int(_slots[1].get("count", 0))
 	if ore_id != &"" and ore_count > 0 and _smelting_recipes.has(ore_id):
 		var needed := get_recipe_cost(ore_id)
 		if ore_count < needed:
-			return "Нужно %d шт. «%s» для плавки" % [needed, ItemDB.display_name(ore_id)]
+			return Loc.t("furnace.state_need_more", {
+				"count": needed,
+				"item": ItemDB.display_name(ore_id),
+			})
 		var res_id: StringName = _smelting_recipes.get(ore_id, &"")
 		if not _can_output(res_id):
-			return "Сначала освободи слот результата"
-	return "Готов к плавке"
+			return Loc.t("furnace.state_clear_output")
+	return Loc.t("furnace.state_ready")
 
 
 func _fuel_energy_value(item_id: StringName) -> float:

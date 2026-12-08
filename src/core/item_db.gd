@@ -17,6 +17,7 @@ extends RefCounted
 ## Поля ресурса описаны в `items/item_def.gd`.
 
 const ItemDefScript := preload("res://data/items/item_def.gd")
+const Loc := preload("res://src/core/loc.gd")
 const ITEMS_DIR := "res://data/items"
 const MANIFEST_PATH := "res://data/items/item_paths.txt"
 const DEFAULT_MAX_STACK := 999
@@ -98,15 +99,21 @@ static func icon(id: StringName) -> Texture2D:
 
 static func display_name(id: StringName) -> String:
 	var def = _item(id)
-	if def == null:
-		return str(id)
-	return def.display_name
+	var fallback := str(id) if def == null else String(def.display_name)
+	var key := "items.%s.name" % String(id)
+	if Loc.has_key(key):
+		return Loc.t(key, {}, fallback)
+	return fallback
 
 static func description(id: StringName) -> String:
 	var def = _item(id)
-	if def == null:
-		return ""
-	return def.description
+	var fallback := "" if def == null else String(def.description)
+	var key := "items.%s.desc" % String(id)
+	if Loc.has_key(key):
+		var val := Loc.t(key)
+		if not val.is_empty():
+			return val
+	return fallback
 
 static func kind(id: StringName) -> String:
 	var def = _item(id)

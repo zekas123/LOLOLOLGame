@@ -1,5 +1,7 @@
 extends Node3D
 
+const Loc := preload("res://src/core/loc.gd")
+
 ## Управляет загрузочным экраном и паузой при старте мира и переключении сцен.
 @onready var loading: Node = $LoadingScreen
 @onready var terrain: Node3D = $VoxelTerrain
@@ -12,6 +14,9 @@ func _ready() -> void:
 
 	# Показываем загрузку и ставим игру на паузу.
 	if loading != null:
+		var lbl := loading.get_node_or_null("Panel/Label") as Label
+		if lbl != null:
+			lbl.text = Loc.t("loading.title")
 		loading.show()
 	get_tree().paused = true
 	# Ждём 1 секунду, чтобы игрок увидел экран загрузки перед генерацией.

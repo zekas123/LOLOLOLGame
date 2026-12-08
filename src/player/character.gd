@@ -77,6 +77,7 @@ const COPPER := 13
 
 # Единый реестр предметов/инструментов.
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 const CreativeInv := preload("res://src/player/creative_inv.gd")
 
 @onready var model: Node3D = $Model
@@ -161,8 +162,12 @@ func _ready() -> void:
 	camera.fov = FOV_WALK
 	_apply_camera(CAM_SHOULDER_OFFSET)
 	_model_base_position = model.position
+	_default_hint_text = Loc.t("hints.default_controls")
 	if hint_label != null:
-		_default_hint_text = hint_label.text
+		hint_label.text = _default_hint_text
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", func(_l: String): _default_hint_text = Loc.t("hints.default_controls"))
 
 	# Креатив-инвентарь (отдельный скрипт, легко убрать).
 	creative_inv = CreativeInv.new()
@@ -291,29 +296,29 @@ func _physics_process(delta: float) -> void:
 			if structure != null and structure.has_method("get_station_id"):
 				station_id = String(structure.call("get_station_id"))
 			if station_id == "workbench":
-				hint_label.text = "ЛКМ — забрать · ПКМ — открыть верстак"
+				hint_label.text = Loc.t("hints.workbench_empty")
 			elif station_id == "sawmill":
-				hint_label.text = "ЛКМ — забрать · ПКМ — открыть пилораму"
+				hint_label.text = Loc.t("hints.sawmill_empty")
 			elif station_id == "grindstone":
-				hint_label.text = "ЛКМ — забрать · ПКМ — открыть шлифовальный станок" if empty \
-					else "ПКМ — открыть шлифовальный станок · сначала забери вещи"
+				hint_label.text = Loc.t("hints.grindstone_empty") if empty \
+					else Loc.t("hints.grindstone_full")
 			elif structure != null and structure.has_method("get_slot_count"):
 				if structure.has_method("get_fuel_ratio"):
-					hint_label.text = "ЛКМ — забрать · ПКМ — открыть печь" if empty \
-						else "ПКМ — открыть печь · сначала забери вещи"
+					hint_label.text = Loc.t("hints.furnace_empty") if empty \
+						else Loc.t("hints.furnace_full")
 				else:
-					hint_label.text = "ЛКМ — забрать · ПКМ — открыть сундук" if empty \
-						else "ПКМ — открыть сундук · сначала забери вещи"
+					hint_label.text = Loc.t("hints.chest_empty") if empty \
+						else Loc.t("hints.chest_full")
 			else:
-				hint_label.text = "ЛКМ — забрать"
+				hint_label.text = Loc.t("hints.pickup_only")
 		elif hovering_tree and _active_item_id() == &"":
-			hint_label.text = "ЛКМ — ударить дерево · шанс палки 10%"
+			hint_label.text = Loc.t("hints.punch_tree")
 		elif hovering_terrain and _active_item_id() == &"stick":
 			var _hit_normal := interaction_ray.get_collision_normal()
 			var _hit_point := interaction_ray.get_collision_point()
 			var _voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(_hit_point, _hit_normal)
 			if _voxel_type == STONE:
-				hint_label.text = "ЛКМ — бить камень палкой · шанс камушка 10%"
+				hint_label.text = Loc.t("hints.stick_on_stone")
 			else:
 				hint_label.text = _default_hint_text
 		else:

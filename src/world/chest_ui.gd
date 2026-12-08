@@ -6,6 +6,7 @@ extends CanvasLayer
 
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const CHEST_SLOTS := 27
 const CHEST_COLUMNS := 9
@@ -42,6 +43,24 @@ func _ready() -> void:
 		_inventory = parent.get_node_or_null("Inventory")
 	_build()
 	_root.visible = false
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	var was_open := _is_open
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+		_root = null
+	_chest_slots.clear()
+	_grid_slots.clear()
+	_hotbar_slots.clear()
+	_build()
+	_root.visible = was_open
+	if was_open:
+		_refresh()
 
 
 func is_open() -> bool:
@@ -130,7 +149,7 @@ func _build() -> void:
 	col.add_child(header)
 
 	var title := Label.new()
-	title.text = "СУНДУК"
+	title.text = Loc.t("chest.title")
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", TEXT)
 	header.add_child(title)
@@ -140,12 +159,12 @@ func _build() -> void:
 	header.add_child(header_spacer)
 
 	var close_top := Button.new()
-	close_top.text = "Закрыть"
+	close_top.text = Loc.t("common.close")
 	close_top.add_theme_font_size_override("font_size", 13)
 	close_top.pressed.connect(close)
 	header.add_child(close_top)
 
-	col.add_child(_section_label("СОДЕРЖИМОЕ"))
+	col.add_child(_section_label(Loc.t("chest.contents_section")))
 
 	var chest_grid := GridContainer.new()
 	chest_grid.columns = CHEST_COLUMNS
@@ -159,13 +178,13 @@ func _build() -> void:
 		_chest_slots.append(slot)
 
 	var hint := Label.new()
-	hint.text = "ЛКМ — перенести стак · ПКМ — одна штука"
+	hint.text = Loc.t("common.slot_transfer_hint")
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
 
-	col.add_child(_section_label("ИНВЕНТАРЬ · нажми, чтобы положить"))
+	col.add_child(_section_label(Loc.t("chest.deposit_section")))
 
 	var grid_count := 36
 	if _inventory != null:
@@ -197,7 +216,7 @@ func _build() -> void:
 	col.add_child(buttons)
 
 	var take_all := Button.new()
-	take_all.text = "Забрать всё"
+	take_all.text = Loc.t("common.take_all")
 	take_all.custom_minimum_size = Vector2(130.0, 34.0)
 	take_all.add_theme_font_size_override("font_size", 13)
 	take_all.pressed.connect(_take_all)
@@ -208,7 +227,7 @@ func _build() -> void:
 	buttons.add_child(buttons_spacer)
 
 	var close_button := Button.new()
-	close_button.text = "Закрыть"
+	close_button.text = Loc.t("common.close")
 	close_button.custom_minimum_size = Vector2(110.0, 34.0)
 	close_button.add_theme_font_size_override("font_size", 13)
 	close_button.pressed.connect(close)

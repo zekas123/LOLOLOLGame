@@ -16,6 +16,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]
 
+Loc="*res://src/core/loc.gd"
 Chat="*res://src/ui/chat.gd"
 
 [display]

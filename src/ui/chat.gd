@@ -16,6 +16,7 @@ extends CanvasLayer
 ## Команды: /help, /gm, /give, /spawn, /tp, /pos, /speed, /clear.
 
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const PANEL_WIDTH := 640.0
 const PANEL_HEIGHT := 220.0
@@ -46,6 +47,11 @@ func _ready() -> void:
 	_build()
 	_set_open(false)
 	get_viewport().size_changed.connect(_layout)
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", func(_l: String):
+			if _line != null:
+				_line.placeholder_text = Loc.t("chat.placeholder"))
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +72,7 @@ func open_chat(prefix: String = "") -> void:
 	_line.caret_column = _line.text.length()
 	if not _welcome_shown:
 		_welcome_shown = true
-		_print_colored(COLOR_SYSTEM, "Чат открыт. /help — список команд, Esc — закрыть.")
+		_print_colored(COLOR_SYSTEM, Loc.t("chat.welcome"))
 
 func close_chat() -> void:
 	if not _is_open:
@@ -152,7 +158,7 @@ func _on_text_submitted(text: String) -> void:
 		_print_colored(COLOR_COMMAND, "> " + line)
 		_run_command(line.substr(1))
 	else:
-		_print_colored(COLOR_CHAT, "Вы: " + line)
+		_print_colored(COLOR_CHAT, Loc.t("chat.you_prefix", {"text": line}))
 
 
 func _run_command(raw: String) -> void:
@@ -177,87 +183,92 @@ func _run_command(raw: String) -> void:
 			_cmd_pos()
 		"speed":
 			_cmd_speed(args)
+		"lang", "locale":
+			_cmd_lang(args)
 		"clear", "cls":
 			_clear_log()
 		_:
-			_error("Неизвестная команда: /%s. Попробуй /help." % cmd)
+			_error(Loc.t("chat.unknown_cmd", {"cmd": cmd}))
 
 
 func _cmd_help() -> void:
-	_print_colored(COLOR_SYSTEM, "Команды:")
-	_print_colored(COLOR_SYSTEM, "  /gm — GM-режим (креатив, то же, что клавиша K)")
-	_print_colored(COLOR_SYSTEM, "  /give <id> [кол-во] — выдать предмет")
-	_print_colored(COLOR_SYSTEM, "  /spawn <id> — поставить постройку перед собой")
-	_print_colored(COLOR_SYSTEM, "  /tp <x> <y> <z> — телепорт (без аргументов — координаты)")
-	_print_colored(COLOR_SYSTEM, "  /pos — где ты сейчас")
-	_print_colored(COLOR_SYSTEM, "  /speed <множитель> — скорость (1 — обычная)")
-	_print_colored(COLOR_SYSTEM, "  /clear — очистить чат")
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_header"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_gm"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_give"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_spawn"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_tp"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_pos"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_speed"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_lang"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_clear"))
 
 
 func _cmd_gm() -> void:
 	var player := _player()
 	if player == null:
-		_error("Игрок не найден.")
+		_error(Loc.t("chat.err_no_player"))
 		return
 	var creative = player.get("creative_inv")
 	if creative == null or not creative.has_method("toggle"):
-		_error("GM-режим недоступен: креатив-инвентарь не подключён.")
+		_error(Loc.t("chat.err_no_gm"))
 		return
 	creative.call("toggle")
 	var active := false
 	if creative.has_method("is_active"):
 		active = bool(creative.call("is_active"))
 	if active:
-		_ok("GM-режим включён: все предметы в инвентаре, старые вещи сохранены.")
+		_ok(Loc.t("chat.gm_on"))
 	else:
-		_system("GM-режим выключен: вещи вернулись на место.")
+		_system(Loc.t("chat.gm_off"))
 
 
 func _cmd_give(args: Array) -> void:
 	if args.is_empty():
-		_error("Использование: /give <id> [кол-во]. Пример: /give iron 20")
+		_error(Loc.t("chat.give_usage"))
 		return
 	var id := StringName(String(args[0]).to_lower())
 	if not ItemDB.has(id):
 		var hint := _suggest_ids(String(args[0]))
-		_error("Нет предмета «%s».%s" % [id, (" Похожие: " + hint) if hint != "" else ""])
+		var sim := Loc.t("chat.similar_suffix", {"list": hint}) if hint != "" else ""
+		_error(Loc.t("chat.err_no_item", {"id": id, "similar": sim}))
 		return
 	var amount := 1
 	if args.size() > 1 and String(args[1]).is_valid_int():
 		amount = maxi(1, mini(int(args[1]), 9999))
 	var player := _player()
 	if player == null:
-		_error("Игрок не найден.")
+		_error(Loc.t("chat.err_no_player"))
 		return
 	var hotbar = player.get_node_or_null("Hotbar")
 	if hotbar == null or not hotbar.has_method("add_item"):
-		_error("Хотбар не найден.")
+		_error(Loc.t("chat.err_no_hotbar"))
 		return
 	hotbar.call("add_item", id, amount)
-	_ok("Выдано: %s ×%d." % [ItemDB.display_name(id), amount])
+	_ok(Loc.t("chat.give_ok", {"item": ItemDB.display_name(id), "amount": amount}))
 
 
 func _cmd_spawn(args: Array) -> void:
 	if args.is_empty():
-		_error("Использование: /spawn <id>. Пример: /spawn workbench")
+		_error(Loc.t("chat.spawn_usage"))
 		return
 	var id := StringName(String(args[0]).to_lower())
 	if not ItemDB.has(id) or not ItemDB.is_placeable_item(id):
 		var hint := _suggest_ids(String(args[0]))
-		_error("«%s» — не постройка.%s" % [id, (" Похожие: " + hint) if hint != "" else ""])
+		var sim := Loc.t("chat.similar_suffix", {"list": hint}) if hint != "" else ""
+		_error(Loc.t("chat.err_not_placeable", {"id": id, "similar": sim}))
 		return
 	var scene := ItemDB.placeable_scene(id)
 	if scene == null:
-		_error("У «%s» нет сцены для установки." % id)
+		_error(Loc.t("chat.err_no_scene", {"id": id}))
 		return
 	var player := _player() as Node3D
 	var world := get_tree().current_scene
 	if player == null or world == null:
-		_error("Не найден мир или игрок.")
+		_error(Loc.t("chat.err_no_world"))
 		return
 	var node := scene.instantiate() as Node3D
 	if node == null:
-		_error("Не удалось создать «%s»." % id)
+		_error(Loc.t("chat.err_instantiate", {"id": id}))
 		return
 	world.add_child(node)
 	var forward := -player.global_transform.basis.z
@@ -267,49 +278,75 @@ func _cmd_spawn(args: Array) -> void:
 	var spot: Vector3 = player.global_position + forward.normalized() * 220.0
 	node.global_position = spot
 	node.rotation.y = player.rotation.y
-	_ok("Поставлено: %s." % ItemDB.display_name(id))
+	_ok(Loc.t("chat.spawn_ok", {"item": ItemDB.display_name(id)}))
 
 
 func _cmd_tp(args: Array) -> void:
 	var player := _player() as Node3D
 	if player == null:
-		_error("Игрок не найден.")
+		_error(Loc.t("chat.err_no_player"))
 		return
 	if args.size() < 3:
 		_cmd_pos()
 		return
 	for i in 3:
 		if not String(args[i]).is_valid_float():
-			_error("Нужны три числа: /tp <x> <y> <z>")
+			_error(Loc.t("chat.tp_usage"))
 			return
 	var target := Vector3(float(args[0]), float(args[1]), float(args[2]))
 	player.global_position = target
 	if player is CharacterBody3D:
 		(player as CharacterBody3D).velocity = Vector3.ZERO
-	_ok("Телепорт: %s." % _fmt_vec(target))
+	_ok(Loc.t("chat.tp_ok", {"pos": _fmt_vec(target)}))
 
 
 func _cmd_pos() -> void:
 	var player := _player() as Node3D
 	if player == null:
-		_error("Игрок не найден.")
+		_error(Loc.t("chat.err_no_player"))
 		return
-	_system("Позиция: " + _fmt_vec(player.global_position))
+	_system(Loc.t("chat.pos_ok", {"pos": _fmt_vec(player.global_position)}))
 
 
 func _cmd_speed(args: Array) -> void:
 	var player := _player()
 	if player == null:
-		_error("Игрок не найден.")
+		_error(Loc.t("chat.err_no_player"))
 		return
 	var multiplier := 1.0
 	if not args.is_empty():
 		if not String(args[0]).is_valid_float():
-			_error("Использование: /speed <множитель>. Пример: /speed 2")
+			_error(Loc.t("chat.speed_usage"))
 			return
 		multiplier = clampf(float(args[0]), 0.1, 20.0)
 	player.set("speed_multiplier", multiplier)
-	_ok("Скорость: ×%.2f." % multiplier)
+	_ok(Loc.t("chat.speed_ok", {"mult": "%.2f" % multiplier}))
+
+
+func _cmd_lang(args: Array) -> void:
+	var list_str := ", ".join(Loc.available_locales())
+	if args.is_empty():
+		_system(Loc.t("chat.lang_current", {
+			"code": Loc.get_locale(),
+			"name": Loc.get_locale_name(),
+			"list": list_str,
+		}))
+		_system(Loc.t("chat.lang_external_dir", {"path": Loc.user_packs_global_dir()}))
+		return
+
+	var arg := String(args[0]).to_lower()
+	if arg == "reload":
+		Loc.reload_packs()
+		_ok(Loc.t("chat.lang_reloaded", {"list": ", ".join(Loc.available_locales())}))
+		return
+
+	if Loc.set_locale(arg):
+		_ok(Loc.t("chat.lang_switched", {
+			"code": Loc.get_locale(),
+			"name": Loc.get_locale_name(),
+		}))
+	else:
+		_error(Loc.t("chat.lang_not_found", {"code": arg, "list": list_str}))
 
 
 # ---------------------------------------------------------------------------
@@ -439,7 +476,7 @@ func _build() -> void:
 
 	_line = LineEdit.new()
 	_line.name = "Input"
-	_line.placeholder_text = "Сообщение или команда… (/help)"
+	_line.placeholder_text = Loc.t("chat.placeholder")
 	_line.max_length = 256
 	_line.add_theme_font_size_override("font_size", 15)
 	_line.add_theme_color_override("font_color", Color(0.97, 0.96, 0.92))

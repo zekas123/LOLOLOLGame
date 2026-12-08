@@ -20,6 +20,7 @@ const HOTBAR_GAP := 8
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
 const CraftingDB := preload("res://src/core/crafting_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const CHAR_WINDOW_SIZE := Vector2(380.0, 566.0)
 const INV_WINDOW_SIZE := Vector2(620.0, 566.0)
@@ -85,6 +86,32 @@ func _ready() -> void:
 	_bind_hotbar()
 	_refresh_craft_cards()
 	_root.visible = false
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	var was_open := _is_open
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+		_root = null
+	_windows.clear()
+	_slots.clear()
+	_hotbar_slots.clear()
+	_craft_cards.clear()
+	_build()
+	for i in _grid_items.size():
+		_refresh_grid_slot(i)
+	if _hotbar != null:
+		_apply_hotbar_selection(_hotbar.get_selected())
+		for i in _hotbar_slots.size():
+			_sync_hotbar_slot(i)
+	_refresh_craft_cards()
+	_root.visible = was_open
+	if was_open:
+		_place_windows()
 
 ## Тикает прогресс крафта. Работает и при закрытом инвентаре, чтобы
 ## начатое создание не пропадало.
@@ -608,7 +635,7 @@ func _build_character_content(w: PanelWindow) -> void:
 	col.add_theme_constant_override("separation", 0)
 	w.node.add_child(col)
 
-	col.add_child(_make_header("ПЕРСОНАЖ", w))
+	col.add_child(_make_header(Loc.t("inventory.character_title"), w))
 
 	var margin := _make_margin(14)
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -626,7 +653,7 @@ func _build_character_content(w: PanelWindow) -> void:
 
 	# --- Крафт: карточки рецептов из crafting_db.gd ---
 	var craft_label := Label.new()
-	craft_label.text = "КРАФТ"
+	craft_label.text = Loc.t("inventory.craft_section")
 	craft_label.add_theme_font_size_override("font_size", 12)
 	craft_label.add_theme_color_override("font_color", MUTED)
 	body.add_child(craft_label)
@@ -657,7 +684,7 @@ func _build_character_content(w: PanelWindow) -> void:
 	body.add_child(_craft_status)
 
 	var equip_label := Label.new()
-	equip_label.text = "СНАРЯЖЕНИЕ · ХОТБАР"
+	equip_label.text = Loc.t("inventory.equip_section")
 	equip_label.add_theme_font_size_override("font_size", 12)
 	equip_label.add_theme_color_override("font_color", MUTED)
 	body.add_child(equip_label)
@@ -672,7 +699,7 @@ func _build_character_content(w: PanelWindow) -> void:
 		slot.name = "HotbarSlot%d" % i
 		slot.configure(i, HOTBAR_SLOT_SIZE)
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
-		slot.tooltip_text = "Слот %d" % (i + 1)
+		slot.tooltip_text = Loc.t("hud.slot_tooltip", {"num": i + 1})
 		slot.gui_input.connect(func(event: InputEvent): _on_hotbar_slot_gui_input(i, event))
 		equip_row.add_child(slot)
 		_hotbar_slots.append(slot)
@@ -748,12 +775,14 @@ func _make_craft_card(recipe: Dictionary) -> PanelContainer:
 	chance_label.add_theme_font_size_override("font_size", 10)
 	chance_label.add_theme_color_override("font_color", MUTED)
 	var chance := int(round(float(recipe.get("success_chance", 1.0)) * 100.0))
-	chance_label.text = "Шанс успеха: %d%% · %.1f с" % [
-		chance, float(recipe.get("craft_time", 1.0))]
+	chance_label.text = Loc.t("craft.chance_time", {
+		"chance": chance,
+		"time": "%.1f" % float(recipe.get("craft_time", 1.0)),
+	})
 	info.add_child(chance_label)
 
 	var button := Button.new()
-	button.text = "Создать"
+	button.text = Loc.t("craft.create_btn")
 	button.custom_minimum_size = Vector2(92.0, 34.0)
 	button.add_theme_font_size_override("font_size", 13)
 	button.pressed.connect(_on_craft_button_pressed.bind(recipe))
@@ -804,7 +833,7 @@ func _refresh_craft_cards() -> void:
 		icon_bg.add_theme_stylebox_override("panel", _box(icon_bg_color, icon_border, 4, 1))
 
 		button.disabled = _craft_busy or not can_craft
-		button.text = "Создание..." if active else "Создать"
+		button.text = Loc.t("craft.creating_btn") if active else Loc.t("craft.create_btn")
 
 		var ingredients_label := card.get("ingredients") as Label
 		if ingredients_label != null:
@@ -921,7 +950,7 @@ func _on_craft_button_pressed(recipe: Dictionary) -> void:
 	if _craft_busy:
 		return
 	if not _can_craft(recipe):
-		_set_craft_status("Недостаточно ресурсов", Color(1.0, 0.55, 0.40))
+		_set_craft_status(Loc.t("common.not_enough_resources"), Color(1.0, 0.55, 0.40))
 		return
 	_show_craft_confirm(recipe)
 
@@ -958,7 +987,7 @@ func _build_craft_confirm_overlay(w: PanelWindow) -> void:
 	margin.add_child(col)
 
 	var title := Label.new()
-	title.text = "ПОДТВЕРЖДЕНИЕ"
+	title.text = Loc.t("common.confirm_title")
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", MUTED)
 	col.add_child(title)
@@ -981,13 +1010,13 @@ func _build_craft_confirm_overlay(w: PanelWindow) -> void:
 	col.add_child(buttons)
 
 	var cancel := Button.new()
-	cancel.text = "Отмена"
+	cancel.text = Loc.t("common.cancel")
 	cancel.custom_minimum_size = Vector2(96.0, 34.0)
 	cancel.pressed.connect(_cancel_craft_confirm)
 	buttons.add_child(cancel)
 
 	var ok := Button.new()
-	ok.text = "Создать"
+	ok.text = Loc.t("craft.create_btn")
 	ok.custom_minimum_size = Vector2(96.0, 34.0)
 	ok.add_theme_stylebox_override("normal",
 		_box(Color(0.14, 0.30, 0.18), Color(0.36, 0.72, 0.42), 4, 1))
@@ -1007,9 +1036,11 @@ func _show_craft_confirm(recipe: Dictionary) -> void:
 	_craft_pending = recipe
 	var result_id := StringName(recipe.get("result", &""))
 	var chance := int(round(float(recipe.get("success_chance", 1.0)) * 100.0))
-	_craft_confirm_label.text = "Создать «%s»?" % ItemDB.display_name(result_id)
-	_craft_confirm_info.text = "Потратится: %s\nШанс успеха: %d%%\nПри неудаче ресурсы сгорят, предмет не появится." % [
-		_ingredients_text(recipe), chance]
+	_craft_confirm_label.text = Loc.t("craft.confirm_question", {"item": ItemDB.display_name(result_id)})
+	_craft_confirm_info.text = Loc.t("craft.confirm_details", {
+		"ingredients": _ingredients_text(recipe),
+		"chance": chance,
+	})
 	_craft_overlay.visible = true
 	_craft_overlay.move_to_front()
 
@@ -1034,7 +1065,7 @@ func _start_craft(recipe: Dictionary) -> void:
 	if _craft_busy:
 		return
 	if not _can_craft(recipe):
-		_set_craft_status("Недостаточно ресурсов", Color(1.0, 0.55, 0.40))
+		_set_craft_status(Loc.t("common.not_enough_resources"), Color(1.0, 0.55, 0.40))
 		return
 
 	var ingredients: Dictionary = recipe.get("ingredients", {})
@@ -1045,7 +1076,7 @@ func _start_craft(recipe: Dictionary) -> void:
 	_craft_recipe_id = recipe.get("id", &"")
 	_craft_time_total = maxf(0.1, float(recipe.get("craft_time", 1.0)))
 	_craft_time_left = _craft_time_total
-	_set_craft_status("Создание...", MUTED)
+	_set_craft_status(Loc.t("craft.creating_status"), MUTED)
 	_refresh_craft_cards()
 
 
@@ -1065,10 +1096,10 @@ func _finish_craft() -> void:
 		var result_id := StringName(recipe.get("result", &""))
 		var amount := int(recipe.get("amount", 1))
 		_grant_item(result_id, amount)
-		_set_craft_status("Удача! Получено: «%s»." % ItemDB.display_name(result_id),
+		_set_craft_status(Loc.t("craft.success_status", {"item": ItemDB.display_name(result_id)}),
 			Color(0.45, 0.95, 0.50))
 	else:
-		_set_craft_status("Неудача! Ресурсы потеряны.", Color(1.0, 0.42, 0.38))
+		_set_craft_status(Loc.t("craft.fail_status"), Color(1.0, 0.42, 0.38))
 
 	_refresh_craft_cards()
 
@@ -1087,7 +1118,7 @@ func _build_inventory_content(w: PanelWindow) -> void:
 	col.add_theme_constant_override("separation", 0)
 	w.node.add_child(col)
 
-	col.add_child(_make_header("ИНВЕНТАРЬ", w))
+	col.add_child(_make_header(Loc.t("inventory.inventory_title"), w))
 
 	var margin := _make_margin(14)
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1098,7 +1129,7 @@ func _build_inventory_content(w: PanelWindow) -> void:
 	margin.add_child(body)
 
 	var search := LineEdit.new()
-	search.placeholder_text = "Поиск"
+	search.placeholder_text = Loc.t("inventory.search_placeholder")
 	search.custom_minimum_size = Vector2(0.0, 38.0)
 	search.add_theme_font_size_override("font_size", 15)
 	search.add_theme_color_override("font_color", TEXT)
@@ -1133,7 +1164,7 @@ func _build_inventory_content(w: PanelWindow) -> void:
 		_slots.append(slot)
 
 	var hint := Label.new()
-	hint.text = "TAB / ESC — закрыть · шапка — перетащить · замок — вернуть на место"
+	hint.text = Loc.t("inventory.footer_hint")
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1202,7 +1233,7 @@ func _toggle_lock(w: PanelWindow) -> void:
 	if w.lock_glyph != null:
 		w.lock_glyph.locked = w.locked
 	if w.lock_button != null:
-		w.lock_button.tooltip_text = "Открепить" if w.locked else "Закрепить и вернуть на место"
+		w.lock_button.tooltip_text = Loc.t("inventory.unlock_tooltip") if w.locked else Loc.t("inventory.lock_tooltip")
 
 
 # ---------------------------------------------------------------------------
@@ -1253,7 +1284,7 @@ func _sync_hotbar_slot(index: int) -> void:
 	var item_id: StringName = data.get("id", &"")
 	if icon == null:
 		_hotbar_slots[index].clear_item()
-		_hotbar_slots[index].tooltip_text = "Слот %d" % (index + 1)
+		_hotbar_slots[index].tooltip_text = Loc.t("hud.slot_tooltip", {"num": index + 1})
 	else:
 		_hotbar_slots[index].set_item(icon, int(data.get("count", 0)))
 		_hotbar_slots[index].tooltip_text = ItemDB.display_name(item_id)
@@ -1312,7 +1343,7 @@ func _make_header(title: String, w: PanelWindow) -> Control:
 	header.add_child(label)
 
 	w.lock_button = _make_header_button(-86.0)
-	w.lock_button.tooltip_text = "Закрепить и вернуть на место"
+	w.lock_button.tooltip_text = Loc.t("inventory.lock_tooltip")
 	w.lock_button.pressed.connect(_toggle_lock.bind(w))
 	w.lock_glyph = _LockGlyph.new()
 	w.lock_glyph.set_anchors_preset(Control.PRESET_FULL_RECT)

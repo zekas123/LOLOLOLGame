@@ -7,6 +7,7 @@ extends CanvasLayer
 
 const ItemDB := preload("res://src/core/item_db.gd")
 const CraftingDB := preload("res://src/core/crafting_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const PANEL_BG := Color(0.075, 0.08, 0.10, 0.99)
 const PANEL_BORDER := Color(0.28, 0.30, 0.38, 1.0)
@@ -49,6 +50,21 @@ func _ready() -> void:
 	_build()
 	_refresh_cards()
 	_root.visible = false
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	var was_open := _is_open
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+		_root = null
+	_cards.clear()
+	_build()
+	_refresh_cards()
+	_root.visible = was_open
 
 
 func _process(delta: float) -> void:
@@ -193,13 +209,13 @@ func _build() -> void:
 	header.add_child(titles)
 
 	var title := Label.new()
-	title.text = "ВЕРСТАК"
+	title.text = Loc.t("workbench.title")
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", TEXT)
 	titles.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "КАМЕННЫЕ ИНСТРУМЕНТЫ"
+	subtitle.text = Loc.t("workbench.subtitle")
 	subtitle.add_theme_font_size_override("font_size", 11)
 	subtitle.add_theme_color_override("font_color", MUTED)
 	titles.add_child(subtitle)
@@ -234,7 +250,7 @@ func _build() -> void:
 	col.add_child(_status)
 
 	var footer := Label.new()
-	footer.text = "Esc или × — закрыть"
+	footer.text = Loc.t("common.esc_to_close")
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", 10)
 	footer.add_theme_color_override("font_color", Color(0.42, 0.44, 0.52, 1.0))
@@ -297,12 +313,14 @@ func _make_card(recipe: Dictionary) -> PanelContainer:
 	var chance_label := Label.new()
 	chance_label.add_theme_font_size_override("font_size", 11)
 	chance_label.add_theme_color_override("font_color", _chance_color(chance))
-	chance_label.text = "Шанс успеха: %d%% · %.1f с" % [
-		int(round(chance * 100.0)), float(recipe.get("craft_time", 1.0))]
+	chance_label.text = Loc.t("craft.chance_time", {
+		"chance": int(round(chance * 100.0)),
+		"time": "%.1f" % float(recipe.get("craft_time", 1.0)),
+	})
 	info.add_child(chance_label)
 
 	var button := Button.new()
-	button.text = "Создать"
+	button.text = Loc.t("craft.create_btn")
 	button.custom_minimum_size = Vector2(104.0, 40.0)
 	button.add_theme_font_size_override("font_size", 14)
 	button.pressed.connect(_on_craft_pressed.bind(recipe))
@@ -369,7 +387,7 @@ func _build_confirm_overlay() -> void:
 	margin.add_child(col)
 
 	var title := Label.new()
-	title.text = "ПОДТВЕРЖДЕНИЕ"
+	title.text = Loc.t("common.confirm_title")
 	title.add_theme_font_size_override("font_size", 11)
 	title.add_theme_color_override("font_color", MUTED)
 	col.add_child(title)
@@ -392,13 +410,13 @@ func _build_confirm_overlay() -> void:
 	col.add_child(buttons)
 
 	var cancel := Button.new()
-	cancel.text = "Отмена"
+	cancel.text = Loc.t("common.cancel")
 	cancel.custom_minimum_size = Vector2(100.0, 36.0)
 	cancel.pressed.connect(_cancel_confirm)
 	buttons.add_child(cancel)
 
 	var ok := Button.new()
-	ok.text = "Создать"
+	ok.text = Loc.t("craft.create_btn")
 	ok.custom_minimum_size = Vector2(100.0, 36.0)
 	ok.add_theme_stylebox_override("normal",
 		_box(Color(0.14, 0.30, 0.18), Color(0.36, 0.72, 0.42), 4, 1))
@@ -437,7 +455,7 @@ func _refresh_cards() -> void:
 		icon_bg.add_theme_stylebox_override("panel", _box(icon_bg_color, icon_border, 5, 1))
 
 		button.disabled = _busy or not can_craft
-		button.text = "Создание..." if active else "Создать"
+		button.text = Loc.t("craft.creating_btn") if active else Loc.t("craft.create_btn")
 
 		var ingredients_label := card.get("ingredients") as Label
 		if ingredients_label != null:
@@ -454,7 +472,7 @@ func _on_craft_pressed(recipe: Dictionary) -> void:
 	if _busy:
 		return
 	if not _can_craft(recipe):
-		_set_status("Недостаточно ресурсов", BAD)
+		_set_status(Loc.t("common.not_enough_resources"), BAD)
 		return
 	_show_confirm(recipe)
 
@@ -463,9 +481,11 @@ func _show_confirm(recipe: Dictionary) -> void:
 	_pending = recipe
 	var result_id := StringName(recipe.get("result", &""))
 	var chance := int(round(float(recipe.get("success_chance", 1.0)) * 100.0))
-	_confirm_label.text = "Создать «%s»?" % ItemDB.display_name(result_id)
-	_confirm_info.text = "Потратится: %s\nШанс успеха: %d%%\nПри неудаче ресурсы сгорят, предмет не появится." % [
-		_ingredients_text(recipe), chance]
+	_confirm_label.text = Loc.t("craft.confirm_question", {"item": ItemDB.display_name(result_id)})
+	_confirm_info.text = Loc.t("craft.confirm_details", {
+		"ingredients": _ingredients_text(recipe),
+		"chance": chance,
+	})
 	_overlay.visible = true
 	_overlay.move_to_front()
 
@@ -494,13 +514,13 @@ func _start_craft(recipe: Dictionary) -> void:
 	if _busy:
 		return
 	if not _can_craft(recipe):
-		_set_status("Недостаточно ресурсов", BAD)
+		_set_status(Loc.t("common.not_enough_resources"), BAD)
 		return
 
 	var ingredients: Dictionary = recipe.get("ingredients", {})
 	for key in ingredients:
 		if not _consume_item(StringName(key), int(ingredients[key])):
-			_set_status("Недостаточно ресурсов", BAD)
+			_set_status(Loc.t("common.not_enough_resources"), BAD)
 			_refresh_cards()
 			return
 
@@ -508,7 +528,7 @@ func _start_craft(recipe: Dictionary) -> void:
 	_recipe_id = recipe.get("id", &"")
 	_time_total = maxf(0.1, float(recipe.get("craft_time", 1.0)))
 	_time_left = _time_total
-	_set_status("Создание...", MUTED)
+	_set_status(Loc.t("craft.creating_status"), MUTED)
 	_refresh_cards()
 
 
@@ -528,9 +548,9 @@ func _finish_craft() -> void:
 		var result_id := StringName(recipe.get("result", &""))
 		var amount := int(recipe.get("amount", 1))
 		_grant_item(result_id, amount)
-		_set_status("Удача! Получено: «%s»." % ItemDB.display_name(result_id), GOOD)
+		_set_status(Loc.t("craft.success_status", {"item": ItemDB.display_name(result_id)}), GOOD)
 	else:
-		_set_status("Неудача! Ресурсы потеряны.", BAD)
+		_set_status(Loc.t("craft.fail_status"), BAD)
 
 	_refresh_cards()
 

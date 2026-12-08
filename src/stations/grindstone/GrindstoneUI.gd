@@ -6,6 +6,7 @@ extends CanvasLayer
 
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 const STATION_SLOTS := 3
 const GRID_COLUMNS := 9
@@ -61,6 +62,24 @@ func _ready() -> void:
 		_inventory = parent.get_node_or_null("Inventory")
 	_build()
 	_root.visible = false
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_locale: String) -> void:
+	var was_open := _is_open
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+		_root = null
+	_station_slots.clear()
+	_grid_slots.clear()
+	_hotbar_slots.clear()
+	_build()
+	_root.visible = was_open
+	if was_open:
+		_refresh()
 
 
 func is_open() -> bool:
@@ -190,13 +209,13 @@ func _build() -> void:
 	header.add_child(title_box)
 
 	var title := Label.new()
-	title.text = "ШЛИФОВАЛЬНЫЙ СТАНОК"
+	title.text = Loc.t("grindstone.title")
 	title.add_theme_font_size_override("font_size", 19)
 	title.add_theme_color_override("font_color", TEXT)
 	title_box.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "ДОВОДКА СЛИТКОВ МЕДИ ПО ТИРАМ · ДРОБЛЕНИЕ КАМНЯ"
+	sub.text = Loc.t("grindstone.subtitle")
 	sub.add_theme_font_size_override("font_size", 10)
 	sub.add_theme_color_override("font_color", MUTED)
 	title_box.add_child(sub)
@@ -230,7 +249,7 @@ func _build() -> void:
 	work_col.add_child(bench_row)
 
 	# Слот 0: Сырьё
-	bench_row.add_child(_make_station_slot_cell(0, "Сырьё", TEXT))
+	bench_row.add_child(_make_station_slot_cell(0, Loc.t("grindstone.slot_input"), TEXT))
 
 	# Центральный блок: статус + прогресс + кнопки управления
 	var mid_col := VBoxContainer.new()
@@ -240,7 +259,7 @@ func _build() -> void:
 	bench_row.add_child(mid_col)
 
 	_state_label = Label.new()
-	_state_label.text = "Ожидание сырья"
+	_state_label.text = Loc.t("grindstone.state_waiting")
 	_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_state_label.add_theme_font_size_override("font_size", 12)
 	_state_label.add_theme_color_override("font_color", TEXT)
@@ -263,32 +282,32 @@ func _build() -> void:
 	mid_col.add_child(action_row)
 
 	_btn_single = Button.new()
-	_btn_single.text = "×1"
-	_btn_single.tooltip_text = "Обработать ровно 1 штуку"
+	_btn_single.text = Loc.t("grindstone.btn_single")
+	_btn_single.tooltip_text = Loc.t("grindstone.btn_single_tip")
 	_btn_single.custom_minimum_size = Vector2(54.0, 30.0)
 	_btn_single.add_theme_font_size_override("font_size", 12)
 	_btn_single.pressed.connect(_on_single_pressed)
 	action_row.add_child(_btn_single)
 
 	_btn_batch = Button.new()
-	_btn_batch.text = "Шлифовать всё"
-	_btn_batch.tooltip_text = "Автоматически обработать всю пачку во входном слоте"
+	_btn_batch.text = Loc.t("grindstone.btn_batch")
+	_btn_batch.tooltip_text = Loc.t("grindstone.btn_batch_tip")
 	_btn_batch.custom_minimum_size = Vector2(120.0, 30.0)
 	_btn_batch.add_theme_font_size_override("font_size", 12)
 	_btn_batch.pressed.connect(_on_batch_pressed)
 	action_row.add_child(_btn_batch)
 
 	_btn_promote = Button.new()
-	_btn_promote.text = "↻ На след. тир"
-	_btn_promote.tooltip_text = "Переложить готовые слитки обратно в «Сырьё» для шлифовки на следующий тир"
+	_btn_promote.text = Loc.t("grindstone.btn_promote")
+	_btn_promote.tooltip_text = Loc.t("grindstone.btn_promote_tip")
 	_btn_promote.custom_minimum_size = Vector2(180.0, 26.0)
 	_btn_promote.add_theme_font_size_override("font_size", 11)
 	_btn_promote.pressed.connect(_on_promote_pressed)
 	mid_col.add_child(_btn_promote)
 
 	# Слоты 1 и 2: Готово и Отбраковка
-	bench_row.add_child(_make_station_slot_cell(1, "Готово", GOOD))
-	bench_row.add_child(_make_station_slot_cell(2, "Отбраковка", WARN))
+	bench_row.add_child(_make_station_slot_cell(1, Loc.t("grindstone.slot_output"), GOOD))
+	bench_row.add_child(_make_station_slot_cell(2, Loc.t("grindstone.slot_scrap"), WARN))
 
 	# Инфо по шансам / рецепту
 	_odds_label = Label.new()
@@ -317,13 +336,13 @@ func _build() -> void:
 	status_row.add_child(_stats_label)
 
 	var hint := Label.new()
-	hint.text = "ЛКМ — перенести стак · ПКМ — одна штука · 2 медные крицы переплавляются в печи"
+	hint.text = Loc.t("grindstone.hint")
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", MUTED)
 	col.add_child(hint)
 
-	col.add_child(_section_label("ИНВЕНТАРЬ ИГРОКА"))
+	col.add_child(_section_label(Loc.t("common.player_inventory")))
 
 	var player_grid := GridContainer.new()
 	player_grid.columns = GRID_COLUMNS
@@ -361,14 +380,14 @@ func _build() -> void:
 	buttons.add_child(spacer)
 
 	var clear_btn := Button.new()
-	clear_btn.text = "Забрать всё"
+	clear_btn.text = Loc.t("common.take_all")
 	clear_btn.custom_minimum_size = Vector2(130.0, 34.0)
 	clear_btn.add_theme_font_size_override("font_size", 13)
 	clear_btn.pressed.connect(_on_clear_pressed)
 	buttons.add_child(clear_btn)
 
 	var close_btn := Button.new()
-	close_btn.text = "Закрыть"
+	close_btn.text = Loc.t("common.close")
 	close_btn.custom_minimum_size = Vector2(110.0, 34.0)
 	close_btn.add_theme_font_size_override("font_size", 13)
 	close_btn.pressed.connect(close)
@@ -435,7 +454,7 @@ func _on_single_pressed() -> void:
 		_show_local_msg(reason, WARN)
 		return
 	if not bool(_station.call("start_single")):
-		_show_local_msg("Положи в «Сырьё» камень или слиток меди (Тир 5–2)", MUTED)
+		_show_local_msg(Loc.t("grindstone.msg_put_input"), MUTED)
 
 
 func _on_batch_pressed() -> void:
@@ -443,14 +462,14 @@ func _on_batch_pressed() -> void:
 		return
 	if bool(_station.call("is_auto_batch")):
 		_station.call("stop_batch")
-		_show_local_msg("Авто-шлифовка остановлена", MUTED)
+		_show_local_msg(Loc.t("grindstone.msg_batch_stopped"), MUTED)
 		return
 	var reason := String(_station.call("get_blocker_reason"))
 	if not reason.is_empty():
 		_show_local_msg(reason, WARN)
 		return
 	if not bool(_station.call("start_batch")):
-		_show_local_msg("Положи в «Сырьё» камень или слиток меди (Тир 5–2)", MUTED)
+		_show_local_msg(Loc.t("grindstone.msg_put_input"), MUTED)
 
 
 func _on_promote_pressed() -> void:
@@ -458,14 +477,14 @@ func _on_promote_pressed() -> void:
 		return
 	var moved := int(_station.call("promote_output_to_input"))
 	if moved <= 0:
-		_show_local_msg("В слоте «Готово» нет слитков для следующего этапа", MUTED)
+		_show_local_msg(Loc.t("grindstone.msg_nothing_promote"), MUTED)
 
 
 func _on_clear_pressed() -> void:
 	if _station == null:
 		return
 	_station.call("clear_station", _hotbar, _inventory)
-	_show_local_msg("Все предметы забраны из станка", MUTED)
+	_show_local_msg(Loc.t("grindstone.msg_cleared"), MUTED)
 
 
 func _on_station_slot_input(event: InputEvent, index: int) -> void:
@@ -537,18 +556,18 @@ func _deposit_to_station(source: String, index: int, limit: int) -> void:
 
 	if not bool(_station.call("is_valid_input", item_id)):
 		if item_id == &"copper_tier1":
-			_show_local_msg("«Слиток меди (Тир 1)» уже максимальной чистоты!", GOLD)
+			_show_local_msg(Loc.t("grindstone.msg_tier1_max", {"item": ItemDB.display_name(item_id)}), GOLD)
 		elif item_id == &"copper_ingot":
-			_show_local_msg("«Медную крицу» (2 шт.) сначала переплавь в печи", WARN)
+			_show_local_msg(Loc.t("grindstone.msg_smelt_scrap_first", {"item": ItemDB.display_name(item_id)}), WARN)
 		else:
-			_show_local_msg("Станок принимает только камень и слитки меди (Тир 5–2)", MUTED)
+			_show_local_msg(Loc.t("grindstone.msg_wrong_input"), MUTED)
 		return
 
 	var slot0: Dictionary = _station.call("get_slot", 0)
 	var slot0_id := StringName(slot0.get("id", &""))
 	var slot0_count := int(slot0.get("count", 0))
 	if slot0_id != &"" and slot0_count > 0 and slot0_id != item_id:
-		_show_local_msg("В слоте «Сырьё» уже лежит другой предмет", WARN)
+		_show_local_msg(Loc.t("grindstone.msg_slot_busy"), WARN)
 		return
 
 	var to_move := mini(limit, count) if limit > 0 else count
@@ -609,18 +628,24 @@ func _refresh() -> void:
 
 	if _state_label != null:
 		if working and active_id != &"":
-			var suffix := " (авто)" if auto_batch else ""
-			_state_label.text = "Шлифовка: %s — %d%%%s" % [
-				ItemDB.display_name(active_id), int(prog * 100.0), suffix]
+			var suffix := Loc.t("grindstone.mode_auto") if auto_batch else ""
+			_state_label.text = Loc.t("grindstone.state_working", {
+				"item": ItemDB.display_name(active_id),
+				"progress": int(prog * 100.0),
+				"mode": suffix,
+			})
 			_state_label.add_theme_color_override("font_color", GOOD)
 		elif not blocker.is_empty():
 			_state_label.text = blocker
 			_state_label.add_theme_color_override("font_color", WARN)
 		elif in_id != &"" and in_count > 0:
-			_state_label.text = "Готов: %s ×%d" % [ItemDB.display_name(in_id), in_count]
+			_state_label.text = Loc.t("grindstone.state_ready", {
+				"item": ItemDB.display_name(in_id),
+				"count": in_count,
+			})
 			_state_label.add_theme_color_override("font_color", TEXT)
 		else:
-			_state_label.text = "Положи сырьё в левый слот"
+			_state_label.text = Loc.t("grindstone.state_waiting")
 			_state_label.add_theme_color_override("font_color", MUTED)
 
 	# Описание рецепта и шансов
@@ -630,16 +655,23 @@ func _refresh() -> void:
 			var rec: Dictionary = _station.call("get_recipe_for", preview_id)
 			var succ_id := StringName(rec.get("success_id", &""))
 			var chance_pct := int(round(float(rec.get("chance", 1.0)) * 100.0))
-			var t := float(rec.get("time", 1.5))
+			var t := "%.1f" % float(rec.get("time", 1.5))
 			if preview_id == &"stone":
-				_odds_label.text = "Результат: 1–4 × «%s» (100%%) · %.1f сек." % [
-					ItemDB.display_name(succ_id), t]
+				_odds_label.text = Loc.t("grindstone.odds_stone", {
+					"item": ItemDB.display_name(succ_id),
+					"time": t,
+				})
 				_odds_label.add_theme_color_override("font_color", GOOD)
 			else:
 				var fail_pct := 100 - chance_pct
 				var fail_id := StringName(rec.get("fail_id", &""))
-				_odds_label.text = "Цель: «%s» — шанс %d%%  |  Брак %d%% → «%s»  |  %.1f сек." % [
-					ItemDB.display_name(succ_id), chance_pct, fail_pct, ItemDB.display_name(fail_id), t]
+				_odds_label.text = Loc.t("grindstone.odds_copper", {
+					"target": ItemDB.display_name(succ_id),
+					"chance": chance_pct,
+					"fail": fail_pct,
+					"scrap": ItemDB.display_name(fail_id),
+					"time": t,
+				})
 				if chance_pct >= 70:
 					_odds_label.add_theme_color_override("font_color", GOOD)
 				elif chance_pct >= 50:
@@ -647,7 +679,7 @@ func _refresh() -> void:
 				else:
 					_odds_label.add_theme_color_override("font_color", WARN)
 		else:
-			_odds_label.text = "Шансы доводки меди:  Тир 5→4 (75%)  ·  Тир 4→3 (55%)  ·  Тир 3→2 (35%)  ·  Тир 2→1 (18%)"
+			_odds_label.text = Loc.t("grindstone.odds_overview")
 			_odds_label.add_theme_color_override("font_color", MUTED)
 
 	# Кнопки управления
@@ -656,10 +688,10 @@ func _refresh() -> void:
 
 	if _btn_batch != null:
 		if auto_batch:
-			_btn_batch.text = "■ Стоп"
+			_btn_batch.text = Loc.t("grindstone.btn_stop")
 			_btn_batch.disabled = false
 		else:
-			_btn_batch.text = "Шлифовать всё"
+			_btn_batch.text = Loc.t("grindstone.btn_batch")
 			_btn_batch.disabled = (not working and not can_start) or (working and in_count <= 0)
 
 	if _btn_promote != null:
@@ -696,7 +728,7 @@ func _refresh() -> void:
 		var s_ok := int(st.get("success", 0))
 		var s_fail := int(st.get("fail", 0))
 		if s_ok + s_fail > 0:
-			_stats_label.text = "Серия: ✓ %d  ✕ %d" % [s_ok, s_fail]
+			_stats_label.text = Loc.t("grindstone.series_stats", {"ok": s_ok, "fail": s_fail})
 		else:
 			_stats_label.text = ""
 

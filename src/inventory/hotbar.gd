@@ -17,6 +17,7 @@ const MARGIN := 24.0
 
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
+const Loc := preload("res://src/core/loc.gd")
 
 var _selected := 0
 var _hud_root: Control
@@ -37,6 +38,9 @@ func _ready() -> void:
 
 	_build_hud()
 	_apply_selection_visuals()
+	var loc_node := get_node_or_null("/root/Loc")
+	if loc_node != null and loc_node.has_signal("locale_changed"):
+		loc_node.connect("locale_changed", func(_l: String): _update_world_button_text())
 
 	# Стартовый набор инструментов: без них блоки не ломаются.
 	add_item(&"pickaxe", 1)
@@ -371,7 +375,6 @@ func _build_hud() -> void:
 	# Кнопка быстрого переключения мира (start ↔ mining) — для тестирования.
 	_world_button = Button.new()
 	_world_button.name = "WorldPresetButton"
-	_world_button.text = "Мир: START"
 	_world_button.size = Vector2(140, 36)
 	_world_button.position = Vector2(20.0, 20.0)
 	_world_button.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -440,8 +443,8 @@ func _find_loading_screen(scene: Node) -> Node:
 func _update_world_button_text() -> void:
 	if _world_button == null:
 		return
-	var name := "START" if _world_scene_index == 0 else "MINING"
-	_world_button.text = "Мир: " + name
+	var w_name := Loc.t("hud.world_start") if _world_scene_index == 0 else Loc.t("hud.world_mining")
+	_world_button.text = Loc.t("hud.world_button", {"world": w_name})
 
 
 func _layout() -> void:
