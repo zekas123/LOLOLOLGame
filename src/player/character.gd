@@ -95,6 +95,9 @@ const CreativeInv := preload("res://src/player/creative_inv.gd")
 
 var creative_inv: Node
 
+# Множитель скорости — меняется командой /speed в чате.
+var speed_multiplier := 1.0
+
 var chop_cooldown := 0.0
 var is_attacking := false
 var target_yaw := PI
@@ -133,6 +136,8 @@ var _cam_probe_shape := SphereShape3D.new()
 var _cam_probe_params := PhysicsShapeQueryParameters3D.new()
 
 func _ready() -> void:
+	# Группа, по которой чат и другие системы находят игрока.
+	add_to_group(&"player")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	interaction_ray.target_position = Vector3(0, 0, -RAY_LENGTH)
 	_hand_rng.randomize()
@@ -175,26 +180,31 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	# Пока открыт чат, клавиши принадлежат полю ввода: не бежим, не прыгаем,
+	# не целимся и не бьём, даже если игрок печатает W или пробел.
+	var chat_open := _is_chat_open()
 	# Прицел живёт, пока зажата ПКМ; открытый интерфейс его гасит.
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		_rmb_held = false
 	is_aiming = _rmb_held \
 		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
-		and not _is_ui_open()
+		and not _is_ui_open() \
+		and not chat_open
 	# В прицеле бег отключён: Shift не разгоняет и не включает анимацию бега.
-	var running := Input.is_key_pressed(KEY_SHIFT) and not is_aiming
+	var running := Input.is_key_pressed(KEY_SHIFT) and not is_aiming and not chat_open
 
 	# Заморозка движения, прыжка и поворотов, пока идёт анимация удара
-	if is_attacking:
+	# или пока открыт чат.
+	if is_attacking or chat_open:
 		velocity.x = 0.0
 		velocity.z = 0.0
 	else:
 		if Input.is_action_just_pressed("jump") and is_on_floor():
 			velocity.y = JUMP_VELOCITY
 
-		var target_speed := RUN_SPEED if running else WALK_SPEED
+		var target_speed := (RUN_SPEED if running else WALK_SPEED) * speed_multiplier
 		if is_aiming:
-			target_speed = AIM_SPEED
+			target_speed = AIM_SPEED * speed_multiplier
 		var direction := camera_pivot.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
 		direction.y = 0.0
 		direction = direction.normalized()
@@ -1124,9 +1134,17 @@ func _get_terrain() -> Node3D:
 	_terrain_cache = scene.get_node_or_null("VoxelTerrain") as Node3D
 	return _terrain_cache
 
-## Открыт ли какой-нибудь игровой интерфейс (инвентарь или верстак). Пока
+## Открыт ли чат (автозагрузка /root/Chat). Чат — тоже интерфейс: пока он
+## открыт, игровое управление молчит, иначе печать в нём дёргает персонажа.
+func _is_chat_open() -> bool:
+	var chat := get_node_or_null("/root/Chat")
+	return chat != null and chat.has_method("is_open") and chat.is_open()
+
+## Открыт ли какой-нибудь игровой интерфейс (чат, инвентарь или верстак). Пока
 ## открыт — копать, ставить и прицеливаться нельзя, но бегать можно.
 func _is_ui_open() -> bool:
+	if _is_chat_open():
+		return true
 	if inventory != null and inventory.has_method("is_open") and inventory.is_open():
 		return true
 	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():

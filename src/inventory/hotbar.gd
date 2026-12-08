@@ -176,6 +176,10 @@ func is_hud_visible() -> bool:
 # ---------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	# Открытый чат забирает ввод: цифры, M и колесо не должны переключать
+	# слоты, пока игрок печатает команду.
+	if _chat_open():
+		return
 	# Колесико мыши — переключение слотов хотбара (как в Minecraft)
 	if event is InputEventMouseButton:
 		# Если инвентарь открыт — не перехватываем колесико, даём скроллиться инвентарю
@@ -232,6 +236,11 @@ func _inventory_open() -> bool:
 		return false
 	var inventory := parent.get_node_or_null("Inventory")
 	return inventory != null and inventory.is_open()
+
+## Открыт ли чат (автозагрузка /root/Chat).
+func _chat_open() -> bool:
+	var chat := get_node_or_null("/root/Chat")
+	return chat != null and chat.has_method("is_open") and chat.is_open()
 
 
 ## Находит узел по имени на заданной сцене (рекурсивно).

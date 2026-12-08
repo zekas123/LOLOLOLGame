@@ -331,6 +331,10 @@ func _try_merge_items(a: Dictionary, b: Dictionary) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	# Открытый чат забирает ввод: Tab, Esc и мышь не должны трогать инвентарь,
+	# пока игрок печатает команду.
+	if _chat_open():
+		return
 	# Перетаскивание окон: события ловим здесь, чтобы окно не отставало,
 	# даже когда курсор уходит за его пределы.
 	if _is_open and event is InputEventMouseMotion:
@@ -550,6 +554,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		for window in _windows:
 			window.dragging = false
+
+## Открыт ли чат (автозагрузка /root/Chat).
+func _chat_open() -> bool:
+	var chat := get_node_or_null("/root/Chat")
+	return chat != null and chat.has_method("is_open") and chat.is_open()
 
 
 # ---------------------------------------------------------------------------

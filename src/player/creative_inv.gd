@@ -17,6 +17,10 @@ func _ready() -> void:
 	hotbar = char.get_node_or_null("Hotbar")
 	inventory = char.get_node_or_null("Inventory")
 
+## Включён ли креатив (GM-режим) прямо сейчас. Нужно чату для /gm.
+func is_active() -> bool:
+	return _active
+
 func toggle() -> void:
 	if hotbar == null:
 		return
