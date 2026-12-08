@@ -62,5 +62,7 @@ res://
 │   ├── world/           вспомогательные скрипты мира
 │   └── ui/              экран загрузки и чат
 ├── worlds/              игровые миры start.tscn и mining.tscn
+├── docs/site_manual/    исходники сайта-мануала (index.html, styles.css)
+├── tools/model_pipeline/  Blender-скрипт make_models.py, нарезка текстур и рендер
 └── project.godot
 ```
