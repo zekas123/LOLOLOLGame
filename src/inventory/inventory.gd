@@ -348,6 +348,14 @@ func load_save_data(data: Array) -> void:
 			_refresh_grid_slot(i)
 	_refresh_craft_cards()
 
+## Полностью очищает сетку инвентаря (команда /delinv).
+func clear_all() -> void:
+	_ensure_grid_items()
+	for i in _grid_items.size():
+		_grid_items[i] = {"id": &"", "count": 0, "meta": {}}
+		_refresh_grid_slot(i)
+	_refresh_craft_cards()
+
 ## Очистить слот сетки без обновления _grid_items (используется при перетаскивании).
 func _clear_grid_slot(index: int) -> void:
 	if index < 0 or index >= _slots.size():

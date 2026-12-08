@@ -13,7 +13,7 @@ extends CanvasLayer
 ##     не получил бы текст. Вместо этого он помечен как "открытый интерфейс"
 ##     и игровые обработчики молчат сами.
 ##
-## Команды: /help, /gm, /give, /spawn, /tp, /pos, /speed, /clear.
+## Команды: /help, /gm, /give, /spawn, /tp, /pos, /speed, /delinv, /clear.
 
 const ItemDB := preload("res://src/core/item_db.gd")
 const Loc := preload("res://src/core/loc.gd")
@@ -183,6 +183,8 @@ func _run_command(raw: String) -> void:
 			_cmd_pos()
 		"speed":
 			_cmd_speed(args)
+		"delinv", "clear_inv", "clearinv":
+			_cmd_delinv()
 		"lang", "locale":
 			_cmd_lang(args)
 		"clear", "cls":
@@ -199,6 +201,7 @@ func _cmd_help() -> void:
 	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_tp"))
 	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_pos"))
 	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_speed"))
+	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_delinv"))
 	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_lang"))
 	_print_colored(COLOR_SYSTEM, Loc.t("chat.help_clear"))
 
@@ -306,6 +309,20 @@ func _cmd_pos() -> void:
 		_error(Loc.t("chat.err_no_player"))
 		return
 	_system(Loc.t("chat.pos_ok", {"pos": _fmt_vec(player.global_position)}))
+
+
+## Очищает весь инвентарь: хотбар, оружейный слот и сетку.
+func _cmd_delinv() -> void:
+	var player := _player()
+	if player == null:
+		_error(Loc.t("chat.err_no_player"))
+		return
+	var hotbar = player.get_node_or_null("Hotbar")
+	if hotbar == null or not hotbar.has_method("clear_all"):
+		_error(Loc.t("chat.err_no_hotbar"))
+		return
+	hotbar.call("clear_all")
+	_ok(Loc.t("chat.delinv_ok"))
 
 
 func _cmd_speed(args: Array) -> void:

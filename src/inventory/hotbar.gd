@@ -427,6 +427,20 @@ func ensure_item(item_id: StringName, amount: int = 1) -> void:
 	add_item(item_id, amount)
 
 
+## Полностью очищает хотбар, оружейный слот и сетку инвентаря (команда /delinv).
+func clear_all() -> void:
+	for i in SLOT_COUNT:
+		clear_item(i)
+	if StringName(_weapon_item.get("id", &"")) != &"" \
+			or int(_weapon_item.get("count", 0)) > 0:
+		clear_weapon_item()
+	var parent := get_parent()
+	if parent != null:
+		var inventory := parent.get_node_or_null("Inventory")
+		if inventory != null and inventory.has_method("clear_all"):
+			inventory.clear_all()
+
+
 # ---------------------------------------------------------------------------
 # HUD
 # ---------------------------------------------------------------------------

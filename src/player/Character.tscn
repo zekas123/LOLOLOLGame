@@ -51,24 +51,6 @@ offset_bottom = 4.0
 mouse_filter = 2
 color = Color(1, 1, 1, 0.85)
 
-[node name="Hint" type="Label" parent="CrosshairLayer"]
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_top = -46.0
-offset_bottom = -14.0
-grow_horizontal = 2
-grow_vertical = 0
-mouse_filter = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.8)
-theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
-theme_override_constants/shadow_offset_x = 1
-theme_override_constants/shadow_offset_y = 1
-theme_override_font_sizes/font_size = 16
-text = "ЛКМ — инструмент/блок · Кирка→камень · Лопата→земля · Топор→дерево · ПКМ — прицел · Колесо — слот · Tab — инвентарь · Enter/T — чат · K — GM"
-horizontal_alignment = 1
-
 [node name="Hotbar" parent="." instance=ExtResource("4_hotbar")]
 
 [node name="Inventory" parent="." instance=ExtResource("3_inventory")]

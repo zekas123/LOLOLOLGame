@@ -116,7 +116,6 @@ const HeldItemRenderer := preload("res://src/player/held_item_renderer.gd")
 @onready var chest_ui: CanvasLayer = $ChestUI
 @onready var furnace_ui: CanvasLayer = $FurnaceUI
 @onready var sword_assembly_ui: CanvasLayer = $SwordAssemblyUI
-@onready var hint_label: Label = $CrosshairLayer/Hint
 
 var creative_inv: Node
 
@@ -150,9 +149,6 @@ var _placement_result: Dictionary = {}
 var _placement_shape := BoxShape3D.new()
 var _placement_params := PhysicsShapeQueryParameters3D.new()
 var _terrain_cache: Node3D = null
-# Исходная подсказка внизу экрана: на время наведения на постройку
-# показываем контекстную, потом возвращаем эту.
-var _default_hint_text := ""
 # Свой генератор для шанса палки: не зависит от других randf() в игре.
 var _hand_rng := RandomNumberGenerator.new()
 
@@ -214,12 +210,6 @@ func _ready() -> void:
 	camera.fov = FOV_WALK
 	_apply_camera(CAM_SHOULDER_OFFSET)
 	_model_base_position = model.position
-	_default_hint_text = Loc.t("hints.default_controls")
-	if hint_label != null:
-		hint_label.text = _default_hint_text
-	var loc_node := get_node_or_null("/root/Loc")
-	if loc_node != null and loc_node.has_signal("locale_changed"):
-		loc_node.connect("locale_changed", func(_l: String): _default_hint_text = Loc.t("hints.default_controls"))
 
 	# Креатив-инвентарь (отдельный скрипт, легко убрать).
 	creative_inv = CreativeInv.new()
@@ -369,48 +359,6 @@ func _physics_process(delta: float) -> void:
 			hovering_tree = collider.is_in_group("choppable_trees")
 			hovering_terrain = collider.is_in_group("voxel_terrain")
 			hovering_structure = collider.is_in_group("placed_structures")
-
-	# Контекстная подсказка внизу экрана.
-	if hint_label != null:
-		if _is_ui_open():
-			hint_label.text = _default_hint_text
-		elif hovering_structure:
-			var structure: Object = interaction_ray.get_collider()
-			var empty := structure == null or not structure.has_method("is_empty") \
-				or bool(structure.call("is_empty"))
-			var station_id := ""
-			if structure != null and structure.has_method("get_station_id"):
-				station_id = String(structure.call("get_station_id"))
-			if station_id == "workbench":
-				hint_label.text = Loc.t("hints.workbench_empty")
-			elif station_id == "sawmill":
-				hint_label.text = Loc.t("hints.sawmill_empty")
-			elif station_id == "grindstone":
-				hint_label.text = Loc.t("hints.grindstone_empty") if empty \
-					else Loc.t("hints.grindstone_full")
-			elif structure != null and structure.has_method("get_slot_count"):
-				if structure.has_method("get_fuel_ratio"):
-					hint_label.text = Loc.t("hints.furnace_empty") if empty \
-						else Loc.t("hints.furnace_full")
-				else:
-					hint_label.text = Loc.t("hints.chest_empty") if empty \
-						else Loc.t("hints.chest_full")
-			else:
-				hint_label.text = Loc.t("hints.pickup_only")
-		elif hovering_tree and _active_item_id() == &"":
-			hint_label.text = Loc.t("hints.punch_tree")
-		elif hovering_terrain and _active_item_id() == &"stick":
-			var _hit_normal := interaction_ray.get_collision_normal()
-			var _hit_point := interaction_ray.get_collision_point()
-			var _voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(_hit_point, _hit_normal)
-			if _voxel_type == STONE:
-				hint_label.text = Loc.t("hints.stick_on_stone")
-			else:
-				hint_label.text = _default_hint_text
-		elif _active_item_id() == &"sword_hilt":
-			hint_label.text = Loc.t("hints.hilt_assemble_hint")
-		else:
-			hint_label.text = _default_hint_text
 
 	var active_id := _active_item_id()
 	var can_act := false
@@ -1235,8 +1183,6 @@ func _toggle_combat_mode() -> void:
 
 func _enter_combat() -> void:
 	if hotbar == null or not hotbar.has_method("has_weapon") or not hotbar.has_weapon():
-		if hint_label != null:
-			hint_label.text = Loc.t("hints.no_weapon")
 		return
 	if _is_ui_open() or is_attacking:
 		return
@@ -1247,7 +1193,6 @@ func _enter_combat() -> void:
 	_combat_state = "attack"
 	_hide_placement_preview()
 	hotbar.set_combat_mode(true)
-	_default_hint_text = Loc.t("hints.combat_controls")
 	is_attacking = true
 	if anim.has_animation("combat_draw"):
 		anim.play("combat_draw", 0.1, COMBAT_DRAW_SPEED)
@@ -1278,7 +1223,6 @@ func _exit_combat() -> void:
 	is_attacking = false
 	if hotbar != null and hotbar.has_method("set_combat_mode"):
 		hotbar.set_combat_mode(false)
-	_default_hint_text = Loc.t("hints.default_controls")
 	_refresh_back_sword()
 	_sync_held_item()
 	if anim != null:
