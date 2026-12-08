@@ -1,136 +1,134 @@
 extends CanvasLayer
-## Интерфейс шлифовального станка. Открывается ПКМ по установленному станку.
-##
-## Здесь перерабатываются камушки в камень. Рецепты берутся из
-## crafting_db.gd по полю station = &"grindstone".
+## Окно шлифовального станка:
+##   Слот 0 («Сырьё») -> обработка (×1 или вся пачка) -> Слот 1 («Готово») / Слот 2 («Отбраковка»).
+## Поддерживает быстрый перенос «↻ На след. тир» из слота «Готово» обратно в «Сырьё»,
+## живой расчёт шансов, счётчик серии и полный доступ к инвентарю и хотбару игрока.
 
+const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
-const CraftingDB := preload("res://src/core/crafting_db.gd")
 
-const PANEL_BG := Color(0.075, 0.08, 0.10, 0.99)
-const PANEL_BORDER := Color(0.28, 0.30, 0.38, 1.0)
-const SLOT_BG := Color(0.10, 0.105, 0.13, 1.0)
+const STATION_SLOTS := 3
+const GRID_COLUMNS := 9
+const GRID_SLOT_SIZE := 44.0
+const HOTBAR_SLOTS := 5
+const HOTBAR_SLOT_SIZE := 52.0
+const STATION_SLOT_SIZE := 60.0
+const GAP := 4
+
+const PANEL_BG := Color(0.075, 0.08, 0.10, 0.98)
+const PANEL_BORDER := Color(0.24, 0.26, 0.34, 1.0)
+const CARD_BG := Color(0.055, 0.06, 0.078, 1.0)
 const SLOT_BORDER := Color(0.24, 0.25, 0.32, 1.0)
-const DARK_BG := Color(0.05, 0.055, 0.07, 1.0)
-const TEXT := Color(0.91, 0.92, 0.97, 1.0)
-const MUTED := Color(0.55, 0.57, 0.66, 1.0)
-const GOOD := Color(0.45, 0.95, 0.50, 1.0)
-const BAD := Color(1.0, 0.42, 0.38, 1.0)
-const WARN := Color(1.0, 0.72, 0.35, 1.0)
+const TEXT := Color(0.92, 0.93, 0.98, 1.0)
+const MUTED := Color(0.56, 0.58, 0.68, 1.0)
+const GOOD := Color(0.45, 0.94, 0.54, 1.0)
+const WARN := Color(1.0, 0.75, 0.34, 1.0)
+const BAD := Color(1.0, 0.44, 0.38, 1.0)
+const GOLD := Color(1.0, 0.86, 0.36, 1.0)
 
 var _root: Control
+var _station: Node = null
+var _hotbar: Node = null
+var _inventory: Node = null
 var _is_open := false
-var _inventory: Node
-var _hotbar: Node
 
-var _cards: Array[Dictionary] = []
-var _status: Label
-var _overlay: Control
-var _confirm_label: Label
-var _confirm_info: Label
-var _pending: Dictionary = {}
-var _busy := false
-var _recipe_id: StringName = &""
-var _time_left := 0.0
-var _time_total := 0.0
-var _progress: ProgressBar
-var _status_timer := 0.0
-var _rng := RandomNumberGenerator.new()
+var _station_slots: Array[HotbarSlot] = []
+var _grid_slots: Array[HotbarSlot] = []
+var _hotbar_slots: Array[HotbarSlot] = []
+
+var _progress_bar: ProgressBar = null
+var _state_label: Label = null
+var _odds_label: Label = null
+var _event_label: Label = null
+var _stats_label: Label = null
+
+var _btn_single: Button = null
+var _btn_batch: Button = null
+var _btn_promote: Button = null
+
+var _last_seen_seq := -1
+var _local_msg := ""
+var _local_msg_color := MUTED
+var _local_msg_timer := 0.0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 11
-	_rng.randomize()
 	var parent := get_parent()
-	_inventory = parent.get_node_or_null("Inventory") if parent != null else null
-	_hotbar = parent.get_node_or_null("Hotbar") if parent != null else null
+	if parent != null:
+		_hotbar = parent.get_node_or_null("Hotbar")
+		_inventory = parent.get_node_or_null("Inventory")
 	_build()
-	_refresh_cards()
 	_root.visible = false
 
-
-func _process(delta: float) -> void:
-	if _is_open and _inventory != null and _inventory.has_method("is_open") \
-			and _inventory.is_open():
-		_hide_for_other_ui()
-
-	if _busy:
-		_time_left -= delta
-		if _progress != null:
-			_progress.value = 100.0 * clampf(
-				1.0 - _time_left / maxf(_time_total, 0.001), 0.0, 1.0)
-		if _time_left <= 0.0:
-			_finish_craft()
-
-	if _status_timer > 0.0:
-		_status_timer -= delta
-		if _status_timer <= 0.0 and _status != null:
-			_status.text = ""
-
-
-# ---------------------------------------------------------------------------
-# Публичное API
-# ---------------------------------------------------------------------------
 
 func is_open() -> bool:
 	return _is_open
 
 
-func open() -> void:
-	if _is_open:
+func open(station_node: Node = null) -> void:
+	if station_node == null:
 		return
-	if _inventory != null and _inventory.has_method("is_open") and _inventory.is_open():
-		_inventory.close()
+	if _root == null:
+		_build()
+	if _is_open and _station == station_node:
+		return
+	_close_other_uis()
+	_station = station_node
 	_is_open = true
+	_local_msg = ""
+	_local_msg_timer = 0.0
+	if _station.has_method("get_last_event"):
+		var ev: Dictionary = _station.call("get_last_event")
+		_last_seen_seq = int(ev.get("seq", 0))
 	_root.visible = true
-	_refresh_cards()
+	_refresh()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_set_hud_visible(false)
+	if _hotbar != null and _hotbar.has_method("set_hud_visible"):
+		_hotbar.set_hud_visible(false)
 
 
 func close() -> void:
-	if _overlay != null:
-		_overlay.visible = false
-	_pending = {}
 	if not _is_open:
-		_root.visible = false
+		if _root != null:
+			_root.visible = false
 		return
 	_is_open = false
-	_root.visible = false
+	_station = null
+	if _root != null:
+		_root.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_set_hud_visible(true)
-
-
-func _hide_for_other_ui() -> void:
-	_is_open = false
-	_root.visible = false
-	if _overlay != null:
-		_overlay.visible = false
-	_pending = {}
-
-
-func _set_hud_visible(value: bool) -> void:
 	if _hotbar != null and _hotbar.has_method("set_hud_visible"):
-		_hotbar.set_hud_visible(value)
+		_hotbar.set_hud_visible(true)
 
 
 func _input(event: InputEvent) -> void:
 	if not _is_open:
 		return
 	if event.is_action_pressed("ui_cancel"):
-		if _is_confirm_open():
-			_cancel_confirm()
-		else:
-			close()
+		close()
 		get_viewport().set_input_as_handled()
 
 
+func _process(delta: float) -> void:
+	if not _is_open:
+		return
+	if not is_instance_valid(_station) or not _station.is_inside_tree():
+		close()
+		return
+	if _local_msg_timer > 0.0:
+		_local_msg_timer = maxf(0.0, _local_msg_timer - delta)
+	_refresh()
+
+
 # ---------------------------------------------------------------------------
-# Построение интерфейса
+# Построение UI
 # ---------------------------------------------------------------------------
 
 func _build() -> void:
+	if _root != null:
+		return
 	_root = Control.new()
 	_root.name = "Root"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -138,7 +136,7 @@ func _build() -> void:
 	add_child(_root)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.03, 0.55)
+	dim.color = Color(0.01, 0.01, 0.02, 0.58)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(dim)
@@ -149,482 +147,575 @@ func _build() -> void:
 	_root.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(590.0, 0.0)
-	panel.add_theme_stylebox_override("panel", _box(PANEL_BG, PANEL_BORDER, 8, 1))
+	panel.custom_minimum_size = Vector2(540.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _box(PANEL_BG, PANEL_BORDER, 9, 2))
 	center.add_child(panel)
 
-	var margin := _make_margin(18)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	panel.add_child(margin)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
+	col.add_theme_constant_override("separation", 8)
 	margin.add_child(col)
 
 	# --- Шапка ---
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 10)
 	col.add_child(header)
 
-	var icon_bg := Panel.new()
-	icon_bg.custom_minimum_size = Vector2(54.0, 54.0)
-	icon_bg.add_theme_stylebox_override("panel", _box(DARK_BG, SLOT_BORDER, 6, 1))
-	header.add_child(icon_bg)
+	var icon_box := Panel.new()
+	icon_box.custom_minimum_size = Vector2(42.0, 42.0)
+	icon_box.add_theme_stylebox_override("panel", _box(CARD_BG, SLOT_BORDER, 6, 1))
+	header.add_child(icon_box)
 
-	var icon := TextureRect.new()
-	icon.texture = ItemDB.icon(&"grindstone")
-	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 5.0
-	icon.offset_top = 5.0
-	icon.offset_right = -5.0
-	icon.offset_bottom = -5.0
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_bg.add_child(icon)
+	var icon_tex := TextureRect.new()
+	icon_tex.texture = ItemDB.icon(&"grindstone")
+	icon_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon_tex.offset_left = 4.0
+	icon_tex.offset_top = 4.0
+	icon_tex.offset_right = -4.0
+	icon_tex.offset_bottom = -4.0
+	icon_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_box.add_child(icon_tex)
 
-	var titles := VBoxContainer.new()
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.add_theme_constant_override("separation", 1)
-	header.add_child(titles)
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_theme_constant_override("separation", 0)
+	header.add_child(title_box)
 
 	var title := Label.new()
 	title.text = "ШЛИФОВАЛЬНЫЙ СТАНОК"
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 19)
 	title.add_theme_color_override("font_color", TEXT)
-	titles.add_child(title)
+	title_box.add_child(title)
 
-	var subtitle := Label.new()
-	subtitle.text = "ПЕРЕРАБОТКА КАМУШКОВ"
-	subtitle.add_theme_font_size_override("font_size", 11)
-	subtitle.add_theme_color_override("font_color", MUTED)
-	titles.add_child(subtitle)
+	var sub := Label.new()
+	sub.text = "ДОВОДКА СЛИТКОВ МЕДИ ПО ТИРАМ · ДРОБЛЕНИЕ КАМНЯ"
+	sub.add_theme_font_size_override("font_size", 10)
+	sub.add_theme_color_override("font_color", MUTED)
+	title_box.add_child(sub)
 
-	var close_btn := Button.new()
-	close_btn.text = "×"
-	close_btn.custom_minimum_size = Vector2(38.0, 38.0)
-	close_btn.add_theme_font_size_override("font_size", 20)
-	close_btn.pressed.connect(close)
-	header.add_child(close_btn)
+	var close_top := Button.new()
+	close_top.text = "×"
+	close_top.custom_minimum_size = Vector2(34.0, 34.0)
+	close_top.add_theme_font_size_override("font_size", 18)
+	close_top.pressed.connect(close)
+	header.add_child(close_top)
 
-	# --- Список рецептов ---
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0.0, 330.0)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	col.add_child(scroll)
+	# --- Рабочая зона станка ---
+	var work_card := PanelContainer.new()
+	work_card.add_theme_stylebox_override("panel", _box(CARD_BG, SLOT_BORDER, 7, 1))
+	col.add_child(work_card)
 
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	scroll.add_child(list)
+	var work_margin := MarginContainer.new()
+	work_margin.add_theme_constant_override("margin_left", 14)
+	work_margin.add_theme_constant_override("margin_right", 14)
+	work_margin.add_theme_constant_override("margin_top", 10)
+	work_margin.add_theme_constant_override("margin_bottom", 10)
+	work_card.add_child(work_margin)
 
-	for recipe in CraftingDB.grindstone_recipes():
-		list.add_child(_make_card(recipe))
+	var work_col := VBoxContainer.new()
+	work_col.add_theme_constant_override("separation", 8)
+	work_margin.add_child(work_col)
 
-	_status = Label.new()
-	_status.custom_minimum_size = Vector2(0.0, 20.0)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.add_theme_font_size_override("font_size", 13)
-	_status.add_theme_color_override("font_color", MUTED)
-	col.add_child(_status)
+	var bench_row := HBoxContainer.new()
+	bench_row.add_theme_constant_override("separation", 14)
+	bench_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	work_col.add_child(bench_row)
 
-	var footer := Label.new()
-	footer.text = "Esc или × — закрыть"
-	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.add_theme_font_size_override("font_size", 10)
-	footer.add_theme_color_override("font_color", Color(0.42, 0.44, 0.52, 1.0))
-	col.add_child(footer)
+	# Слот 0: Сырьё
+	bench_row.add_child(_make_station_slot_cell(0, "Сырьё", TEXT))
 
-	_build_confirm_overlay()
+	# Центральный блок: статус + прогресс + кнопки управления
+	var mid_col := VBoxContainer.new()
+	mid_col.custom_minimum_size = Vector2(230.0, 0.0)
+	mid_col.add_theme_constant_override("separation", 6)
+	mid_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	bench_row.add_child(mid_col)
 
+	_state_label = Label.new()
+	_state_label.text = "Ожидание сырья"
+	_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_state_label.add_theme_font_size_override("font_size", 12)
+	_state_label.add_theme_color_override("font_color", TEXT)
+	mid_col.add_child(_state_label)
 
-func _make_card(recipe: Dictionary) -> PanelContainer:
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(0.0, 98.0)
-	card.add_theme_stylebox_override("panel", _box(SLOT_BG, SLOT_BORDER, 6, 1))
+	_progress_bar = ProgressBar.new()
+	_progress_bar.custom_minimum_size = Vector2(230.0, 14.0)
+	_progress_bar.max_value = 100.0
+	_progress_bar.value = 0.0
+	_progress_bar.show_percentage = false
+	_progress_bar.add_theme_stylebox_override("background",
+		_box(Color(0.11, 0.12, 0.16, 1.0), Color(0.24, 0.26, 0.34, 1.0), 4, 1))
+	_progress_bar.add_theme_stylebox_override("fill",
+		_box(Color(0.32, 0.76, 0.46, 1.0), Color(0.46, 0.90, 0.58, 1.0), 4, 0))
+	mid_col.add_child(_progress_bar)
 
-	var margin := _make_margin(10)
-	card.add_child(margin)
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 6)
+	action_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid_col.add_child(action_row)
 
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
-	margin.add_child(col)
+	_btn_single = Button.new()
+	_btn_single.text = "×1"
+	_btn_single.tooltip_text = "Обработать ровно 1 штуку"
+	_btn_single.custom_minimum_size = Vector2(54.0, 30.0)
+	_btn_single.add_theme_font_size_override("font_size", 12)
+	_btn_single.pressed.connect(_on_single_pressed)
+	action_row.add_child(_btn_single)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	col.add_child(row)
+	_btn_batch = Button.new()
+	_btn_batch.text = "Шлифовать всё"
+	_btn_batch.tooltip_text = "Автоматически обработать всю пачку во входном слоте"
+	_btn_batch.custom_minimum_size = Vector2(120.0, 30.0)
+	_btn_batch.add_theme_font_size_override("font_size", 12)
+	_btn_batch.pressed.connect(_on_batch_pressed)
+	action_row.add_child(_btn_batch)
 
-	var icon_bg := Panel.new()
-	icon_bg.custom_minimum_size = Vector2(56.0, 56.0)
-	icon_bg.add_theme_stylebox_override("panel", _box(SLOT_BG, SLOT_BORDER, 5, 1))
-	row.add_child(icon_bg)
+	_btn_promote = Button.new()
+	_btn_promote.text = "↻ На след. тир"
+	_btn_promote.tooltip_text = "Переложить готовые слитки обратно в «Сырьё» для шлифовки на следующий тир"
+	_btn_promote.custom_minimum_size = Vector2(180.0, 26.0)
+	_btn_promote.add_theme_font_size_override("font_size", 11)
+	_btn_promote.pressed.connect(_on_promote_pressed)
+	mid_col.add_child(_btn_promote)
 
-	var icon := TextureRect.new()
-	icon.texture = ItemDB.icon(StringName(recipe.get("result", &"")))
-	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 5.0
-	icon.offset_top = 5.0
-	icon.offset_right = -5.0
-	icon.offset_bottom = -5.0
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_bg.add_child(icon)
+	# Слоты 1 и 2: Готово и Отбраковка
+	bench_row.add_child(_make_station_slot_cell(1, "Готово", GOOD))
+	bench_row.add_child(_make_station_slot_cell(2, "Отбраковка", WARN))
 
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 1)
-	row.add_child(info)
+	# Инфо по шансам / рецепту
+	_odds_label = Label.new()
+	_odds_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_odds_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_odds_label.add_theme_font_size_override("font_size", 11)
+	_odds_label.add_theme_color_override("font_color", MUTED)
+	work_col.add_child(_odds_label)
 
-	var name_label := Label.new()
-	name_label.text = ItemDB.display_name(StringName(recipe.get("result", &"")))
-	name_label.add_theme_font_size_override("font_size", 17)
-	name_label.add_theme_color_override("font_color", TEXT)
-	info.add_child(name_label)
+	# Строка результата и статистики серии
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 8)
+	work_col.add_child(status_row)
 
-	var ingredients_label := Label.new()
-	ingredients_label.add_theme_font_size_override("font_size", 12)
-	ingredients_label.add_theme_color_override("font_color", MUTED)
-	ingredients_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(ingredients_label)
+	_event_label = Label.new()
+	_event_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_event_label.add_theme_font_size_override("font_size", 12)
+	_event_label.add_theme_color_override("font_color", MUTED)
+	_event_label.clip_text = true
+	status_row.add_child(_event_label)
 
-	var yield_label := Label.new()
-	yield_label.add_theme_font_size_override("font_size", 11)
-	yield_label.add_theme_color_override("font_color", WARN)
-	yield_label.text = "Выпадет: 1–4 камушка · 1.5 сек."
-	info.add_child(yield_label)
+	_stats_label = Label.new()
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stats_label.add_theme_font_size_override("font_size", 11)
+	_stats_label.add_theme_color_override("font_color", MUTED)
+	status_row.add_child(_stats_label)
 
-	var button := Button.new()
-	button.text = "Обработать"
-	button.custom_minimum_size = Vector2(104.0, 40.0)
-	button.add_theme_font_size_override("font_size", 14)
-	button.pressed.connect(_on_craft_pressed.bind(recipe))
-	row.add_child(button)
+	var hint := Label.new()
+	hint.text = "ЛКМ — перенести стак · ПКМ — одна штука · 2 медные крицы переплавляются в печи"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", MUTED)
+	col.add_child(hint)
 
-	var progress := ProgressBar.new()
-	progress.custom_minimum_size = Vector2(0.0, 6.0)
-	progress.show_percentage = false
-	progress.max_value = 100.0
-	progress.value = 0.0
-	progress.visible = false
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.36, 0.78, 0.44, 1.0)
-	fill.set_corner_radius_all(3)
-	progress.add_theme_stylebox_override("fill", fill)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.07, 0.075, 0.09, 1.0)
-	bg.set_corner_radius_all(3)
-	progress.add_theme_stylebox_override("background", bg)
-	col.add_child(progress)
+	col.add_child(_section_label("ИНВЕНТАРЬ ИГРОКА"))
 
-	_cards.append({
-		"id": recipe.get("id", &""),
-		"recipe": recipe,
-		"panel": card,
-		"icon_bg": icon_bg,
-		"ingredients": ingredients_label,
-		"button": button,
-		"progress": progress,
-	})
-	return card
+	var player_grid := GridContainer.new()
+	player_grid.columns = GRID_COLUMNS
+	player_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	player_grid.add_theme_constant_override("h_separation", GAP)
+	player_grid.add_theme_constant_override("v_separation", GAP)
+	col.add_child(player_grid)
 
+	var grid_count := 36
+	if _inventory != null and _inventory.has_method("get_grid_size"):
+		grid_count = int(_inventory.call("get_grid_size"))
+	for i in grid_count:
+		var slot := _make_slot(i, GRID_SLOT_SIZE, false)
+		slot.gui_input.connect(_on_player_slot_input.bind("grid", i))
+		player_grid.add_child(slot)
+		_grid_slots.append(slot)
 
-func _build_confirm_overlay() -> void:
-	_overlay = Control.new()
-	_overlay.name = "Confirm"
-	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay.visible = false
-	_root.add_child(_overlay)
+	var hotbar_row := HBoxContainer.new()
+	hotbar_row.add_theme_constant_override("separation", GAP)
+	hotbar_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(hotbar_row)
+	for i in HOTBAR_SLOTS:
+		var slot := _make_slot(i, HOTBAR_SLOT_SIZE, true)
+		slot.gui_input.connect(_on_player_slot_input.bind("hotbar", i))
+		hotbar_row.add_child(slot)
+		_hotbar_slots.append(slot)
 
-	var dim := ColorRect.new()
-	dim.color = Color(0.01, 0.01, 0.02, 0.72)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay.add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay.add_child(center)
-
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(390.0, 0.0)
-	panel.add_theme_stylebox_override("panel",
-		_box(PANEL_BG, Color(0.34, 0.42, 0.60), 7, 1))
-	center.add_child(panel)
-
-	var margin := _make_margin(18)
-	panel.add_child(margin)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	margin.add_child(col)
-
-	var title := Label.new()
-	title.text = "ПОДТВЕРЖДЕНИЕ"
-	title.add_theme_font_size_override("font_size", 11)
-	title.add_theme_color_override("font_color", MUTED)
-	col.add_child(title)
-
-	_confirm_label = Label.new()
-	_confirm_label.add_theme_font_size_override("font_size", 18)
-	_confirm_label.add_theme_color_override("font_color", TEXT)
-	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_confirm_label)
-
-	_confirm_info = Label.new()
-	_confirm_info.add_theme_font_size_override("font_size", 12)
-	_confirm_info.add_theme_color_override("font_color", MUTED)
-	_confirm_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_confirm_info)
-
+	# --- Нижние кнопки ---
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
-	buttons.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(buttons)
 
-	var cancel := Button.new()
-	cancel.text = "Отмена"
-	cancel.custom_minimum_size = Vector2(100.0, 36.0)
-	cancel.pressed.connect(_cancel_confirm)
-	buttons.add_child(cancel)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(spacer)
 
-	var ok := Button.new()
-	ok.text = "Обработать"
-	ok.custom_minimum_size = Vector2(100.0, 36.0)
-	ok.add_theme_stylebox_override("normal",
-		_box(Color(0.14, 0.30, 0.18), Color(0.36, 0.72, 0.42), 4, 1))
-	ok.add_theme_stylebox_override("hover",
-		_box(Color(0.17, 0.38, 0.22), Color(0.45, 0.85, 0.50), 4, 1))
-	ok.add_theme_stylebox_override("pressed",
-		_box(Color(0.11, 0.24, 0.14), Color(0.30, 0.60, 0.36), 4, 1))
-	ok.pressed.connect(_confirm_craft)
-	buttons.add_child(ok)
+	var clear_btn := Button.new()
+	clear_btn.text = "Забрать всё"
+	clear_btn.custom_minimum_size = Vector2(130.0, 34.0)
+	clear_btn.add_theme_font_size_override("font_size", 13)
+	clear_btn.pressed.connect(_on_clear_pressed)
+	buttons.add_child(clear_btn)
 
-
-# ---------------------------------------------------------------------------
-# Крафт
-# ---------------------------------------------------------------------------
-
-func _refresh_cards() -> void:
-	_progress = null
-	for card in _cards:
-		var recipe: Dictionary = card.get("recipe", {})
-		var recipe_id: StringName = recipe.get("id", &"")
-		var can_craft := _can_craft(recipe)
-		var active := _busy and _recipe_id == recipe_id
-
-		var panel := card.get("panel") as PanelContainer
-		var icon_bg := card.get("icon_bg") as Panel
-		var button := card.get("button") as Button
-		var progress := card.get("progress") as ProgressBar
-
-		var bg := Color(0.11, 0.19, 0.13, 1.0) if can_craft else SLOT_BG
-		var border := Color(0.32, 0.68, 0.38, 1.0) if can_craft else SLOT_BORDER
-		panel.add_theme_stylebox_override("panel", _box(bg, border, 6, 1))
-
-		var icon_bg_color := Color(0.15, 0.33, 0.18, 1.0) if can_craft \
-			else Color(0.16, 0.16, 0.19, 1.0)
-		var icon_border := Color(0.36, 0.75, 0.42, 1.0) if can_craft else SLOT_BORDER
-		icon_bg.add_theme_stylebox_override("panel", _box(icon_bg_color, icon_border, 5, 1))
-
-		button.disabled = _busy or not can_craft
-		button.text = "Обработка..." if active else "Обработать"
-
-		var ingredients_label := card.get("ingredients") as Label
-		if ingredients_label != null:
-			ingredients_label.text = _ingredients_text(recipe)
-
-		progress.visible = active
-		if active:
-			_progress = progress
-			progress.value = 100.0 * clampf(
-				1.0 - _time_left / maxf(_time_total, 0.001), 0.0, 1.0)
+	var close_btn := Button.new()
+	close_btn.text = "Закрыть"
+	close_btn.custom_minimum_size = Vector2(110.0, 34.0)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	close_btn.pressed.connect(close)
+	buttons.add_child(close_btn)
 
 
-func _on_craft_pressed(recipe: Dictionary) -> void:
-	if _busy:
-		return
-	if not _can_craft(recipe):
-		_set_status("Недостаточно ресурсов", BAD)
-		return
-	_show_confirm(recipe)
+func _make_station_slot_cell(index: int, caption: String, caption_color: Color) -> VBoxContainer:
+	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", 4)
+	cell.alignment = BoxContainer.ALIGNMENT_CENTER
+	var slot := _make_slot(index, STATION_SLOT_SIZE, false)
+	slot.gui_input.connect(_on_station_slot_input.bind(index))
+	cell.add_child(slot)
+	_station_slots.append(slot)
+
+	var lbl := Label.new()
+	lbl.text = caption
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", caption_color)
+	cell.add_child(lbl)
+	return cell
 
 
-func _show_confirm(recipe: Dictionary) -> void:
-	_pending = recipe
-	var result_id := StringName(recipe.get("result", &""))
-	_confirm_label.text = "Обработать «%s»?" % ItemDB.display_name(result_id)
-	var yield_text := ""
-	if result_id == &"pebble":
-		yield_text = "Выпадет: 1–4 камушка"
-	else:
-		yield_text = "Обработка камня"
-	_confirm_info.text = "Потратится: %s\n%s\nВремя обработки: 1.5 сек." % [
-		_ingredients_text(recipe), yield_text]
-	_overlay.visible = true
-	_overlay.move_to_front()
+func _section_label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", MUTED)
+	return label
 
 
-func _is_confirm_open() -> bool:
-	return _overlay != null and _overlay.visible
+func _make_slot(index: int, slot_size: float, show_number: bool) -> HotbarSlot:
+	var slot := HotbarSlot.new()
+	slot.name = "Slot%d" % index
+	slot.configure(index, slot_size)
+	slot.mouse_filter = Control.MOUSE_FILTER_STOP
+	if not show_number:
+		var number := slot.get_node_or_null("Number")
+		if number != null:
+			number.visible = false
+	return slot
 
 
-func _cancel_confirm() -> void:
-	_pending = {}
-	if _overlay != null:
-		_overlay.visible = false
-
-
-func _confirm_craft() -> void:
-	if _pending.is_empty():
-		return
-	var recipe := _pending
-	_pending = {}
-	if _overlay != null:
-		_overlay.visible = false
-	_start_craft(recipe)
-
-
-func _start_craft(recipe: Dictionary) -> void:
-	if _busy:
-		return
-	if not _can_craft(recipe):
-		_set_status("Недостаточно ресурсов", BAD)
-		return
-
-	var ingredients: Dictionary = recipe.get("ingredients", {})
-	for key in ingredients:
-		if not _consume_item(StringName(key), int(ingredients[key])):
-			_set_status("Недостаточно ресурсов", BAD)
-			_refresh_cards()
-			return
-
-	_busy = true
-	_recipe_id = recipe.get("id", &"")
-	_time_total = maxf(0.1, float(recipe.get("craft_time", 1.0)))
-	_time_left = _time_total
-	_set_status("Обработка...", MUTED)
-	_refresh_cards()
-
-
-func _finish_craft() -> void:
-	var recipe := CraftingDB.find(_recipe_id)
-	_busy = false
-	_progress = null
-	_time_left = 0.0
-	_recipe_id = &""
-
-	if recipe.is_empty():
-		_refresh_cards()
-		return
-
-	var result_id := StringName(recipe.get("result", &""))
-	var amount := int(recipe.get("amount", 1))
-	# Случайное количество: для камушков 1–4.
-	if result_id == &"pebble":
-		amount = randi_range(1, 4)
-	_grant_item(result_id, amount)
-	_set_status("Готово! Получено: «%s» x%d." % [ItemDB.display_name(result_id), amount], GOOD)
-
-	_refresh_cards()
-
-
-func _can_craft(recipe: Dictionary) -> bool:
-	var ingredients: Dictionary = recipe.get("ingredients", {})
-	for key in ingredients:
-		if _count_item(StringName(key)) < int(ingredients[key]):
-			return false
-	return true
-
-
-func _count_item(item_id: StringName) -> int:
-	if _inventory != null and _inventory.has_method("count_item"):
-		return int(_inventory.count_item(item_id))
-	var total := 0
-	if _hotbar != null:
-		for i in 5:
-			var item: Dictionary = _hotbar.get_item(i)
-			if StringName(item.get("id", &"")) == item_id:
-				total += int(item.get("count", 0))
-	return total
-
-
-func _consume_item(item_id: StringName, amount: int) -> bool:
-	if amount <= 0:
-		return true
-	if _inventory != null and _inventory.has_method("consume_item"):
-		return bool(_inventory.consume_item(item_id, amount))
-	if _hotbar == null:
-		return false
-	if _count_item(item_id) < amount:
-		return false
-	var left := amount
-	for i in 5:
-		if left <= 0:
-			break
-		var item: Dictionary = _hotbar.get_item(i)
-		if StringName(item.get("id", &"")) != item_id:
-			continue
-		var count := int(item.get("count", 0))
-		var take := mini(left, count)
-		var new_count := count - take
-		if new_count <= 0:
-			_hotbar.clear_item(i)
-		else:
-			_hotbar.set_item(i, StringName(item.get("id", &"")), new_count)
-		left -= take
-	return left <= 0
-
-
-func _grant_item(item_id: StringName, amount: int) -> void:
-	if _hotbar != null and _hotbar.has_method("add_item"):
-		_hotbar.add_item(item_id, amount)
-	elif _inventory != null and _inventory.has_method("add_item_to_grid"):
-		_inventory.add_item_to_grid(item_id, amount)
-
-
-func _ingredients_text(recipe: Dictionary) -> String:
-	var text := ""
-	var ingredients: Dictionary = recipe.get("ingredients", {})
-	for key in ingredients:
-		var item_id := StringName(key)
-		if not text.is_empty():
-			text += " · "
-		text += "%s %d/%d" % [
-			ItemDB.display_name(item_id),
-			_count_item(item_id),
-			int(ingredients[key]),
-		]
-	return text
-
-
-func _set_status(text: String, color: Color) -> void:
-	if _status == null:
-		return
-	_status.text = text
-	_status.add_theme_color_override("font_color", color)
-	_status_timer = 4.0
-
-
-# ---------------------------------------------------------------------------
-# Мелкие строители
-# ---------------------------------------------------------------------------
-
-func _box(bg: Color, border: Color, radius: int, border_width: int) -> StyleBoxFlat:
+func _box(bg: Color, border: Color, radius: int, width: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg
 	style.border_color = border
-	style.set_border_width_all(border_width)
+	style.set_border_width_all(width)
 	style.set_corner_radius_all(radius)
+	style.anti_aliasing = true
 	return style
 
 
-func _make_margin(value: int) -> MarginContainer:
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", value)
-	margin.add_theme_constant_override("margin_right", value)
-	margin.add_theme_constant_override("margin_top", value)
-	margin.add_theme_constant_override("margin_bottom", value)
-	return margin
+# ---------------------------------------------------------------------------
+# Действия кнопок и перенос предметов
+# ---------------------------------------------------------------------------
+
+func _on_single_pressed() -> void:
+	if _station == null:
+		return
+	var reason := String(_station.call("get_blocker_reason"))
+	if not reason.is_empty():
+		_show_local_msg(reason, WARN)
+		return
+	if not bool(_station.call("start_single")):
+		_show_local_msg("Положи в «Сырьё» камень или слиток меди (Тир 5–2)", MUTED)
+
+
+func _on_batch_pressed() -> void:
+	if _station == null:
+		return
+	if bool(_station.call("is_auto_batch")):
+		_station.call("stop_batch")
+		_show_local_msg("Авто-шлифовка остановлена", MUTED)
+		return
+	var reason := String(_station.call("get_blocker_reason"))
+	if not reason.is_empty():
+		_show_local_msg(reason, WARN)
+		return
+	if not bool(_station.call("start_batch")):
+		_show_local_msg("Положи в «Сырьё» камень или слиток меди (Тир 5–2)", MUTED)
+
+
+func _on_promote_pressed() -> void:
+	if _station == null:
+		return
+	var moved := int(_station.call("promote_output_to_input"))
+	if moved <= 0:
+		_show_local_msg("В слоте «Готово» нет слитков для следующего этапа", MUTED)
+
+
+func _on_clear_pressed() -> void:
+	if _station == null:
+		return
+	_station.call("clear_station", _hotbar, _inventory)
+	_show_local_msg("Все предметы забраны из станка", MUTED)
+
+
+func _on_station_slot_input(event: InputEvent, index: int) -> void:
+	if not _is_open or not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		_withdraw_from_station(index, 0)
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		_withdraw_from_station(index, 1)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _on_player_slot_input(event: InputEvent, source: String, index: int) -> void:
+	if not _is_open or not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		_deposit_to_station(source, index, 0)
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		_deposit_to_station(source, index, 1)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _withdraw_from_station(index: int, limit: int) -> void:
+	if _station == null or _hotbar == null:
+		return
+	var item: Dictionary = _station.call("get_slot", index)
+	var item_id := StringName(item.get("id", &""))
+	var count := int(item.get("count", 0))
+	if item_id == &"" or count <= 0:
+		return
+	if limit > 0:
+		count = mini(limit, count)
+
+	var taken := int(_station.call("decrement_slot", index, count))
+	if taken <= 0:
+		return
+	var leftover := int(_hotbar.call("add_item_leftover", item_id, taken))
+	if leftover > 0:
+		_station.call("_add_to_slot", index, item_id, leftover)
+
+
+func _deposit_to_station(source: String, index: int, limit: int) -> void:
+	if _station == null:
+		return
+	var item: Dictionary
+	if source == "grid":
+		if _inventory == null:
+			return
+		item = _inventory.call("get_grid_item", index) as Dictionary
+	else:
+		if _hotbar == null:
+			return
+		item = _hotbar.call("get_item", index) as Dictionary
+
+	var item_id := StringName(item.get("id", &""))
+	var count := int(item.get("count", 0))
+	if item_id == &"" or count <= 0:
+		return
+
+	if not bool(_station.call("is_valid_input", item_id)):
+		if item_id == &"copper_tier1":
+			_show_local_msg("«Слиток меди (Тир 1)» уже максимальной чистоты!", GOLD)
+		elif item_id == &"copper_ingot":
+			_show_local_msg("«Медную крицу» (2 шт.) сначала переплавь в печи", WARN)
+		else:
+			_show_local_msg("Станок принимает только камень и слитки меди (Тир 5–2)", MUTED)
+		return
+
+	var slot0: Dictionary = _station.call("get_slot", 0)
+	var slot0_id := StringName(slot0.get("id", &""))
+	var slot0_count := int(slot0.get("count", 0))
+	if slot0_id != &"" and slot0_count > 0 and slot0_id != item_id:
+		_show_local_msg("В слоте «Сырьё» уже лежит другой предмет", WARN)
+		return
+
+	var to_move := mini(limit, count) if limit > 0 else count
+	var left := int(_station.call("add_item_leftover", item_id, to_move))
+	var moved := to_move - left
+	if moved <= 0:
+		return
+
+	var remaining := count - moved
+	if source == "grid":
+		_inventory.call("set_grid_item", index, item_id, remaining)
+	elif remaining > 0:
+		_hotbar.call("set_item", index, item_id, remaining)
+	else:
+		_hotbar.call("clear_item", index)
+
+
+func _show_local_msg(text: String, color: Color) -> void:
+	_local_msg = text
+	_local_msg_color = color
+	_local_msg_timer = 3.5
+
+
+# ---------------------------------------------------------------------------
+# Обновление отрисовки
+# ---------------------------------------------------------------------------
+
+func _refresh() -> void:
+	if _station == null:
+		return
+
+	for i in _station_slots.size():
+		var s_item: Dictionary = _station.call("get_slot", i)
+		_draw_slot(_station_slots[i], s_item)
+
+	if _inventory != null:
+		for i in _grid_slots.size():
+			var g_item: Dictionary = _inventory.call("get_grid_item", i)
+			_draw_slot(_grid_slots[i], g_item)
+
+	if _hotbar != null:
+		for i in _hotbar_slots.size():
+			var h_item: Dictionary = _hotbar.call("get_item", i)
+			_draw_slot(_hotbar_slots[i], h_item)
+
+	var working := bool(_station.call("is_working"))
+	var auto_batch := bool(_station.call("is_auto_batch"))
+	var prog := float(_station.call("get_progress"))
+	var active_id := StringName(_station.call("get_active_input_id"))
+	var slot0: Dictionary = _station.call("get_slot", 0)
+	var in_id := StringName(slot0.get("id", &""))
+	var in_count := int(slot0.get("count", 0))
+	var blocker := String(_station.call("get_blocker_reason"))
+	var can_start := bool(_station.call("can_start"))
+
+	if _progress_bar != null:
+		_progress_bar.value = prog * 100.0
+
+	if _state_label != null:
+		if working and active_id != &"":
+			var suffix := " (авто)" if auto_batch else ""
+			_state_label.text = "Шлифовка: %s — %d%%%s" % [
+				ItemDB.display_name(active_id), int(prog * 100.0), suffix]
+			_state_label.add_theme_color_override("font_color", GOOD)
+		elif not blocker.is_empty():
+			_state_label.text = blocker
+			_state_label.add_theme_color_override("font_color", WARN)
+		elif in_id != &"" and in_count > 0:
+			_state_label.text = "Готов: %s ×%d" % [ItemDB.display_name(in_id), in_count]
+			_state_label.add_theme_color_override("font_color", TEXT)
+		else:
+			_state_label.text = "Положи сырьё в левый слот"
+			_state_label.add_theme_color_override("font_color", MUTED)
+
+	# Описание рецепта и шансов
+	var preview_id := active_id if (working and active_id != &"") else in_id
+	if _odds_label != null:
+		if preview_id != &"" and bool(_station.call("is_valid_input", preview_id)):
+			var rec: Dictionary = _station.call("get_recipe_for", preview_id)
+			var succ_id := StringName(rec.get("success_id", &""))
+			var chance_pct := int(round(float(rec.get("chance", 1.0)) * 100.0))
+			var t := float(rec.get("time", 1.5))
+			if preview_id == &"stone":
+				_odds_label.text = "Результат: 1–4 × «%s» (100%%) · %.1f сек." % [
+					ItemDB.display_name(succ_id), t]
+				_odds_label.add_theme_color_override("font_color", GOOD)
+			else:
+				var fail_pct := 100 - chance_pct
+				var fail_id := StringName(rec.get("fail_id", &""))
+				_odds_label.text = "Цель: «%s» — шанс %d%%  |  Брак %d%% → «%s»  |  %.1f сек." % [
+					ItemDB.display_name(succ_id), chance_pct, fail_pct, ItemDB.display_name(fail_id), t]
+				if chance_pct >= 70:
+					_odds_label.add_theme_color_override("font_color", GOOD)
+				elif chance_pct >= 50:
+					_odds_label.add_theme_color_override("font_color", GOLD)
+				else:
+					_odds_label.add_theme_color_override("font_color", WARN)
+		else:
+			_odds_label.text = "Шансы доводки меди:  Тир 5→4 (75%)  ·  Тир 4→3 (55%)  ·  Тир 3→2 (35%)  ·  Тир 2→1 (18%)"
+			_odds_label.add_theme_color_override("font_color", MUTED)
+
+	# Кнопки управления
+	if _btn_single != null:
+		_btn_single.disabled = working or not can_start
+
+	if _btn_batch != null:
+		if auto_batch:
+			_btn_batch.text = "■ Стоп"
+			_btn_batch.disabled = false
+		else:
+			_btn_batch.text = "Шлифовать всё"
+			_btn_batch.disabled = (not working and not can_start) or (working and in_count <= 0)
+
+	if _btn_promote != null:
+		var can_prom := bool(_station.call("can_promote_output"))
+		_btn_promote.disabled = not can_prom
+
+	# Лог последнего исхода + локальные подсказки
+	var ev: Dictionary = _station.call("get_last_event")
+	var seq := int(ev.get("seq", 0))
+	if seq != _last_seen_seq:
+		_last_seen_seq = seq
+		_local_msg_timer = 0.0
+
+	if _event_label != null:
+		if _local_msg_timer > 0.0 and not _local_msg.is_empty():
+			_event_label.text = _local_msg
+			_event_label.add_theme_color_override("font_color", _local_msg_color)
+		else:
+			var ev_text := String(ev.get("text", ""))
+			var ev_kind := String(ev.get("kind", "info"))
+			_event_label.text = ev_text
+			match ev_kind:
+				"jackpot":
+					_event_label.add_theme_color_override("font_color", GOLD)
+				"success":
+					_event_label.add_theme_color_override("font_color", GOOD)
+				"fail":
+					_event_label.add_theme_color_override("font_color", BAD)
+				_:
+					_event_label.add_theme_color_override("font_color", MUTED)
+
+	if _stats_label != null:
+		var st: Dictionary = _station.call("get_session_stats")
+		var s_ok := int(st.get("success", 0))
+		var s_fail := int(st.get("fail", 0))
+		if s_ok + s_fail > 0:
+			_stats_label.text = "Серия: ✓ %d  ✕ %d" % [s_ok, s_fail]
+		else:
+			_stats_label.text = ""
+
+
+func _draw_slot(slot: HotbarSlot, item: Dictionary) -> void:
+	var item_id := StringName(item.get("id", &""))
+	var count := int(item.get("count", 0))
+	if item_id == &"" or count <= 0:
+		slot.clear_item()
+		return
+	slot.set_item(ItemDB.icon(item_id), count)
+
+
+func _close_other_uis() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	for node_name in ["Inventory", "WorkbenchUI", "SawmillUI", "ChestUI", "FurnaceUI"]:
+		var ui := parent.get_node_or_null(node_name)
+		if ui != null and ui.has_method("is_open") and ui.is_open() \
+				and ui.has_method("close"):
+			ui.close()

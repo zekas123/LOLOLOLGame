@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/copper_ingot.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_script"]
+
+[resource]
+script = ExtResource("2_script")
+id = &"copper_ingot"
+display_name = "Медная крица"
+description = "Грубый медный лом после неудачной шлифовки. 2 штуки переплавляются в печи в новый слиток."
+icon = ExtResource("1_icon")

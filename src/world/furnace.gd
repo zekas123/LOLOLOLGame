@@ -10,10 +10,16 @@ const ItemDB := preload("res://src/core/item_db.gd")
 const SMELT_TIME := 10.0
 const SMELT_ENERGY_PER_SEC := 10.0
 
-# Рецепты плавки: руда -> предмет результата (в слоте печи до забора).
+# Рецепты плавки: руда/лом -> предмет результата (в слоте печи до забора).
 var _smelting_recipes := {
 	&"iron": &"iron_ingot",
 	&"copper": &"copper_tier1",
+	&"copper_ingot": &"copper_tier1",
+}
+
+# Сколько штук сырья нужно на 1 плавку (по умолчанию 1).
+var _smelting_costs := {
+	&"copper_ingot": 2,
 }
 
 # Шансы тиров при заборе результата из слота 2 (роллится отдельно на каждую штуку).
@@ -97,8 +103,9 @@ func _process(delta: float) -> void:
 		var ore_slot := _slots[1]
 		var ore_id := StringName(ore_slot.get("id", &""))
 		var ore_count := int(ore_slot.get("count", 0))
+		var needed := get_recipe_cost(ore_id)
 
-		if ore_count > 0:
+		if ore_count >= needed:
 			var result_id: StringName = _smelting_recipes.get(ore_id, &"")
 			if result_id != &"" and _can_output(result_id):
 				# Если есть остаток энергии — используем его, топливо не тратим.
@@ -116,13 +123,13 @@ func _process(delta: float) -> void:
 						# Топлива нет и энергии нет — ждём.
 						return
 
-				# Тратим 1 руду.
-				_slots[1] = {"id": ore_id, "count": ore_count - 1}
+				# Тратим нужное кол-во сырья (1 руду или 2 медные крицы).
+				_slots[1] = {"id": ore_id, "count": ore_count - needed}
 				if _slots[1].get("count", 0) <= 0:
 					_slots[1] = {"id": &"", "count": 0}
 
 				_max_fuel_energy = _fuel_energy
-				_ore_in_process = 1
+				_ore_in_process = needed
 				_current_ore_id = ore_id
 				_is_smelting = true
 				_smelt_progress = 0.0
@@ -241,6 +248,36 @@ func is_smelting() -> bool:
 	return _is_smelting
 
 
+func get_recipe_cost(item_id: StringName) -> int:
+	return int(_smelting_costs.get(item_id, 1))
+
+
+func is_empty() -> bool:
+	_ensure_slots()
+	if _ore_in_process > 0:
+		return false
+	for slot in _slots:
+		if StringName(slot.get("id", &"")) != &"" and int(slot.get("count", 0)) > 0:
+			return false
+	return true
+
+
+func get_status_hint() -> String:
+	_ensure_slots()
+	if _is_smelting:
+		return "Горит"
+	var ore_id := StringName(_slots[1].get("id", &""))
+	var ore_count := int(_slots[1].get("count", 0))
+	if ore_id != &"" and ore_count > 0 and _smelting_recipes.has(ore_id):
+		var needed := get_recipe_cost(ore_id)
+		if ore_count < needed:
+			return "Нужно %d шт. «%s» для плавки" % [needed, ItemDB.display_name(ore_id)]
+		var res_id: StringName = _smelting_recipes.get(ore_id, &"")
+		if not _can_output(res_id):
+			return "Сначала освободи слот результата"
+	return "Готов к плавке"
+
+
 func _fuel_energy_value(item_id: StringName) -> float:
 	match item_id:
 		&"stick": return 15.0
@@ -263,6 +300,9 @@ func clear_furnace(hotbar: Node, inventory: Node) -> void:
 		if item_id != &"" and count > 0:
 			_slots[i] = {"id": &"", "count": 0}
 			_return_item(item_id, count, hotbar, inventory)
+
+	if _ore_in_process > 0 and _current_ore_id != &"":
+		_return_item(_current_ore_id, _ore_in_process, hotbar, inventory)
 
 	_is_smelting = false
 	_smelt_progress = 0.0

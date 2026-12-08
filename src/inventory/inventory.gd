@@ -113,14 +113,13 @@ func is_open() -> bool:
 func open() -> void:
 	if _is_open:
 		return
-	# Верстак и инвентарь одновременно не показываем.
+	# Станции и инвентарь одновременно не показываем.
 	var parent := get_parent()
-	var workbench_ui := parent.get_node_or_null("WorkbenchUI") if parent != null else null
-	if workbench_ui != null and workbench_ui.has_method("is_open") and workbench_ui.is_open():
-		workbench_ui.close()
-	var chest_ui := parent.get_node_or_null("ChestUI") if parent != null else null
-	if chest_ui != null and chest_ui.has_method("is_open") and chest_ui.is_open():
-		chest_ui.close()
+	if parent != null:
+		for ui_name in ["WorkbenchUI", "SawmillUI", "GrindstoneUI", "ChestUI", "FurnaceUI"]:
+			var ui := parent.get_node_or_null(ui_name)
+			if ui != null and ui.has_method("is_open") and ui.is_open() and ui.has_method("close"):
+				ui.close()
 	_is_open = true
 	_root.visible = true
 	_place_windows()

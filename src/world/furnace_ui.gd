@@ -96,6 +96,8 @@ func _process(_delta: float) -> void:
 			var ratio := float(_furnace.call("get_fuel_ratio"))
 			var smelt := float(_furnace.call("get_smelt_progress"))
 			var state := "Горит" if _furnace.call("is_smelting") else "Готов к плавке"
+			if _furnace.has_method("get_status_hint"):
+				state = String(_furnace.call("get_status_hint"))
 			_fuel_label.text = "Энергия: %d%%  Плавка: %d%%  %s" % [
 				int(ratio * 100), int(smelt * 100), state]
 

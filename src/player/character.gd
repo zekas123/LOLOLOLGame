@@ -285,24 +285,27 @@ func _physics_process(delta: float) -> void:
 			hint_label.text = _default_hint_text
 		elif hovering_structure:
 			var structure: Object = interaction_ray.get_collider()
-			if structure != null and structure.has_method("get_slot_count"):
+			var empty := structure == null or not structure.has_method("is_empty") \
+				or bool(structure.call("is_empty"))
+			var station_id := ""
+			if structure != null and structure.has_method("get_station_id"):
+				station_id = String(structure.call("get_station_id"))
+			if station_id == "workbench":
+				hint_label.text = "ЛКМ — забрать · ПКМ — открыть верстак"
+			elif station_id == "sawmill":
+				hint_label.text = "ЛКМ — забрать · ПКМ — открыть пилораму"
+			elif station_id == "grindstone":
+				hint_label.text = "ЛКМ — забрать · ПКМ — открыть шлифовальный станок" if empty \
+					else "ПКМ — открыть шлифовальный станок · сначала забери вещи"
+			elif structure != null and structure.has_method("get_slot_count"):
 				if structure.has_method("get_fuel_ratio"):
-					hint_label.text = "ПКМ — открыть печь"
+					hint_label.text = "ЛКМ — забрать · ПКМ — открыть печь" if empty \
+						else "ПКМ — открыть печь · сначала забери вещи"
 				else:
-					var empty := bool(structure.call("is_empty"))
-					hint_label.text = "ПКМ — открыть сундук" if empty \
+					hint_label.text = "ЛКМ — забрать · ПКМ — открыть сундук" if empty \
 						else "ПКМ — открыть сундук · сначала забери вещи"
 			else:
-				var can_open := structure != null and structure.has_method("get_station_id")
-				var station_id := ""
-				if can_open:
-					station_id = String(structure.call("get_station_id"))
-				hint_label.text = "ЛКМ — забрать" + (
-					" · ПКМ — открыть верстак" if station_id == "workbench" else "")
-				hint_label.text = hint_label.text + (
-					" · ПКМ — открыть пилораму" if station_id == "sawmill" else "")
-				hint_label.text = hint_label.text + (
-					" · ПКМ — открыть шлифовальный станок" if station_id == "grindstone" else "")
+				hint_label.text = "ЛКМ — забрать"
 		elif hovering_tree and _active_item_id() == &"":
 			hint_label.text = "ЛКМ — ударить дерево · шанс палки 10%"
 		elif hovering_terrain and _active_item_id() == &"stick":
@@ -319,8 +322,10 @@ func _physics_process(delta: float) -> void:
 	var active_id := _active_item_id()
 	var can_act := false
 	if hovering_structure:
-		# Постройку можно забрать рукой или любым инструментом.
-		can_act = interaction_ray.get_collider().has_method("get_pickup_item_id")
+		# Постройку можно забрать рукой или любым инструментом (если внутри нет вещей).
+		var col: Object = interaction_ray.get_collider()
+		can_act = col != null and col.has_method("get_pickup_item_id") \
+			and (not col.has_method("is_empty") or bool(col.call("is_empty")))
 	elif hovering_tree:
 		# Дерево можно рубить топором или бить пустой рукой ради палки.
 		can_act = active_id == &"" or (
@@ -880,7 +885,7 @@ func _try_open_grindstone() -> bool:
 		return false
 	if StringName(target.call("get_station_id")) != &"grindstone":
 		return false
-	grindstone_ui.open()
+	grindstone_ui.open(target)
 	return true
 
 ## ПКМ по сундуку открывает окно хранилища. Возвращает true, если открыли.

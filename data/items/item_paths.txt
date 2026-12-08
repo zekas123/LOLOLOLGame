@@ -3,6 +3,7 @@ res://data/items/boards.tres
 res://data/items/chest.tres
 res://data/items/coal.tres
 res://data/items/copper.tres
+res://data/items/copper_ingot.tres
 res://data/items/copper_tier1.tres
 res://data/items/copper_tier2.tres
 res://data/items/copper_tier3.tres
