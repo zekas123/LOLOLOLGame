@@ -45,6 +45,8 @@ const TURN_SMOOTH_AIM := 18.0        # Поворот корпуса по кам
 # --- Взаимодействие и анимации ---
 const RAY_LENGTH := 900.0       # Дальность луча взаимодействия от камеры
 const ATTACK_SPEED := 2.0        # Множитель скорости проигрывания анимации удара
+const DIG_SPEED := 3.0           # Множитель скорости копания лопатой (~1.6 сек за цикл)
+const DIGGING_ANIM_PATH := "res://assets/character/digging_anim.glb"
 const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
 
 # --- Удар по дереву пустой рукой ---
@@ -144,6 +146,9 @@ const FP_BASE_ROT_DEG := Vector3(14.0, -152.0, 8.0)
 const FP_SCALE := 0.36
 var _hand_attachment: BoneAttachment3D = null
 var _hand_mount: Node3D = null
+var _hand_default_basis := Basis.IDENTITY
+var _skeleton: Skeleton3D = null
+var _left_hand_bone := -1
 var _fp_mount: Node3D = null
 var _equipped_item_id: StringName = &"__uninitialized__"
 var _fp_bob_phase := 0.0
@@ -197,6 +202,7 @@ func _ready() -> void:
 		var a := anim.get_animation(anim_name)
 		if a:
 			a.loop_mode = Animation.LOOP_LINEAR
+	_load_digging_animation()
 	anim.play("Idle")
 	anim.animation_finished.connect(_on_animation_finished)
 	target_yaw = model.rotation.y
@@ -287,6 +293,7 @@ func _physics_process(delta: float) -> void:
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
 	_sync_held_item()
+	_update_two_handed_dig_grip()
 	_update_held_viewmodel(delta, running, horiz_speed)
 
 	# Прозрачный предпросмотр постройки в руке (верстак): зелёный — можно
@@ -645,8 +652,15 @@ func _play_attack() -> void:
 	is_attacking = true
 	anim.play("Attack", 0.1, ATTACK_SPEED)
 
+func _play_dig() -> void:
+	if anim != null and anim.has_animation("Digging"):
+		is_attacking = true
+		anim.play("Digging", 0.12, DIG_SPEED)
+	else:
+		_play_attack()
+
 func _on_animation_finished(anim_name: StringName) -> void:
-	if anim_name == "Attack":
+	if anim_name == "Attack" or anim_name == "Digging":
 		is_attacking = false
 
 ## Использовать инструмент по цели под прицелом.
@@ -694,7 +708,10 @@ func _use_tool(tool_id: StringName) -> void:
 		if ItemDB.tool_chops_trees(tool_id) and voxel_type == WOOD:
 			allowed = [WOOD]
 		target.dig_at(hit_point, hit_normal, allowed)
-		_play_attack()
+		if tool_id == &"shovel":
+			_play_dig()
+		else:
+			_play_attack()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
 ## Блок добавляется прямо в воксельный террейн, поэтому сглаживается
@@ -981,9 +998,39 @@ func _consume_selected_item() -> void:
 # Отображение предмета в правой руке (3-е лицо) и перед камерой (1-е лицо)
 # ---------------------------------------------------------------------------
 
+func _load_digging_animation() -> void:
+	if anim == null or anim.has_animation("Digging"):
+		return
+	if not ResourceLoader.exists(DIGGING_ANIM_PATH):
+		return
+	var packed := ResourceLoader.load(DIGGING_ANIM_PATH) as PackedScene
+	if packed == null:
+		return
+	var temp := packed.instantiate()
+	if temp == null:
+		return
+	var src_ap := temp.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if src_ap != null:
+		for aname in src_ap.get_animation_list():
+			if aname == "RESET":
+				continue
+			var src_anim := src_ap.get_animation(aname)
+			if src_anim != null:
+				var copy := src_anim.duplicate() as Animation
+				copy.loop_mode = Animation.LOOP_NONE
+				var lib := anim.get_animation_library("")
+				if lib != null and not lib.has_animation(&"Digging"):
+					lib.add_animation(&"Digging", copy)
+				break
+	temp.free()
+
+
 func _setup_held_item_mounts() -> void:
 	# 1. Крепление от 3-го лица на кость правой кисти Mixamo.
 	var sk := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	_skeleton = sk
+	if sk != null:
+		_left_hand_bone = sk.find_bone("mixamorig_LeftHand")
 	if sk != null and sk.find_bone("mixamorig_RightHand") >= 0:
 		_hand_attachment = BoneAttachment3D.new()
 		_hand_attachment.name = "RightHandAttachment"
@@ -1002,7 +1049,8 @@ func _setup_held_item_mounts() -> void:
 			Vector3(0.0, 1.0, 0.0)
 		) * Basis(Vector3.RIGHT, deg_to_rad(-18.0))
 		var bone_world_scale := maxf(0.001, _hand_attachment.global_transform.basis.get_scale().x)
-		_hand_mount.basis = rot_basis.scaled(Vector3.ONE * (1.0 / bone_world_scale))
+		_hand_default_basis = rot_basis.scaled(Vector3.ONE * (1.0 / bone_world_scale))
+		_hand_mount.basis = _hand_default_basis
 		_hand_attachment.add_child(_hand_mount)
 
 	# 2. Крепление от 1-го лица (viewmodel на Camera3D).
@@ -1045,6 +1093,33 @@ func _sync_held_item() -> void:
 	_update_held_visibility()
 
 
+func _update_two_handed_dig_grip() -> void:
+	if _hand_mount == null or _hand_attachment == null:
+		return
+	var digging_now := is_attacking and anim != null and anim.current_animation == "Digging"
+	if not digging_now or _skeleton == null or _left_hand_bone < 0:
+		_hand_mount.position = Vector3(3.0, 44.0, 10.5)
+		_hand_mount.basis = _hand_default_basis
+		return
+
+	_hand_mount.position = Vector3(3.0, 44.0, 10.5)
+	var r_pos := _hand_mount.global_position
+	var l_pose := _skeleton.global_transform * _skeleton.get_bone_global_pose(_left_hand_bone)
+	var l_pos := l_pose * Vector3(0.0, 40.0, 10.0)
+	var diff := l_pos - r_pos
+	if diff.length_squared() < 1.0:
+		_hand_mount.basis = _hand_default_basis
+		return
+
+	var y_world := diff.normalized()
+	var ref_z := _hand_attachment.global_transform.basis.y.normalized()
+	if absf(y_world.dot(ref_z)) > 0.96:
+		ref_z = _hand_attachment.global_transform.basis.z.normalized()
+	var x_world := y_world.cross(ref_z).normalized()
+	var z_world := x_world.cross(y_world).normalized()
+	_hand_mount.global_transform = Transform3D(Basis(x_world, y_world, z_world), r_pos)
+
+
 func _update_held_visibility() -> void:
 	var has_item := _equipped_item_id != &"" and _equipped_item_id != &"__uninitialized__"
 	if _hand_mount != null:
@@ -1074,16 +1149,23 @@ func _update_held_viewmodel(delta: float, running: bool, horiz_speed: float) -> 
 	else:
 		_fp_bob_phase = 0.0
 
-	# Взмах инструментом/предметом при атаке от 1-го лица.
+	# Взмах инструментом/предметом при атаке или копке от 1-го лица.
 	var swing_pos := Vector3.ZERO
 	var swing_rot := Vector3.ZERO
-	if is_attacking and anim != null and anim.current_animation == "Attack":
+	if is_attacking and anim != null:
 		var length := maxf(0.01, anim.current_animation_length)
 		var t := clampf(anim.current_animation_position / length, 0.0, 1.0)
-		var arc := sin(t * PI)
-		var strike := sin(minf(1.0, t * 1.45) * PI)
-		swing_pos = Vector3(-5.5 * strike, -3.5 * arc + 2.0 * sin(t * TAU), -5.0 * strike)
-		swing_rot = Vector3(52.0 * strike, 18.0 * strike, -22.0 * arc)
+		if anim.current_animation == "Digging":
+			# Втыкание лопаты вперёд-вниз, поддевание и отброс грунта.
+			var plunge := sin(clampf(t / 0.45, 0.0, 1.0) * PI)
+			var toss := sin(clampf((t - 0.35) / 0.55, 0.0, 1.0) * PI)
+			swing_pos = Vector3(-4.0 * plunge + 5.5 * toss, -4.5 * plunge + 4.0 * toss, -8.5 * plunge - 2.0 * toss)
+			swing_rot = Vector3(34.0 * plunge - 28.0 * toss, 12.0 * plunge - 24.0 * toss, -14.0 * plunge + 26.0 * toss)
+		elif anim.current_animation == "Attack":
+			var arc := sin(t * PI)
+			var strike := sin(minf(1.0, t * 1.45) * PI)
+			swing_pos = Vector3(-5.5 * strike, -3.5 * arc + 2.0 * sin(t * TAU), -5.0 * strike)
+			swing_rot = Vector3(52.0 * strike, 18.0 * strike, -22.0 * arc)
 
 	var target_pos := FP_BASE_POS + Vector3(bob_x, bob_y + _fp_equip_offset, 0.0) + swing_pos
 	var target_rot := FP_BASE_ROT_DEG + swing_rot

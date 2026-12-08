@@ -262,55 +262,55 @@ def build_shovel(out_path):
     mat_wood = make_mat("Wood", (0.63, 0.38, 0.17, 1.0), roughness=0.86)
     mat_stone = make_mat("StoneSpade", (0.53, 0.47, 0.41, 1.0), roughness=0.87)
 
-    # 1. Wooden shaft + triangular D-grip at bottom (-0.30..-0.18)
+    # Origin (0,0,0) sits right on the D-handle crossbar for RightHand, while the
+    # wooden shaft extends to z=+0.66m (passing straight through LeftHand in Digging!)
+    # and the stone spade blade extends from z=+0.66m to +0.98m.
     bm_wood = bmesh.new()
-    zs = [-0.18, -0.06, 0.0, 0.14, 0.28, 0.40]
-    pts = [Vector((0.0, 0.0, z)) for z in zs]
-    rx = [0.025, 0.024, 0.024, 0.024, 0.025, 0.026]
-    ry = [0.026, 0.025, 0.025, 0.025, 0.026, 0.027]
-    add_lofted_tube(bm_wood, pts, rx, ry, sides=7)
+    # D-grip crossbar at z=0.0 (RightHand grip!) + side arms meeting shaft at z=+0.12
+    add_lofted_tube(
+        bm_wood,
+        [Vector((-0.072, 0.0, 0.0)), Vector((0.072, 0.0, 0.0))],
+        [0.020, 0.020], [0.020, 0.020], sides=6,
+    )
+    add_lofted_tube(
+        bm_wood,
+        [Vector((-0.065, 0.0, 0.0)), Vector((0.0, 0.0, 0.12))],
+        [0.019, 0.021], [0.019, 0.021], sides=6,
+    )
+    add_lofted_tube(
+        bm_wood,
+        [Vector((0.065, 0.0, 0.0)), Vector((0.0, 0.0, 0.12))],
+        [0.019, 0.021], [0.019, 0.021], sides=6,
+    )
 
-    # D-grip frame (left arm, right arm, bottom crossbar)
-    add_lofted_tube(
-        bm_wood,
-        [Vector((0.0, 0.0, -0.17)), Vector((-0.065, 0.0, -0.29))],
-        [0.020, 0.018], [0.020, 0.018], sides=6,
-    )
-    add_lofted_tube(
-        bm_wood,
-        [Vector((0.0, 0.0, -0.17)), Vector((0.065, 0.0, -0.29))],
-        [0.020, 0.018], [0.020, 0.018], sides=6,
-    )
-    add_lofted_tube(
-        bm_wood,
-        [Vector((-0.072, 0.0, -0.29)), Vector((0.072, 0.0, -0.29))],
-        [0.019, 0.019], [0.019, 0.019], sides=6,
-    )
-    add_knot(bm_wood, Vector((0.02, 0.01, 0.16)), Vector((0.8, 0.3, 0.3)), 0.010, 0.016)
+    zs = [0.11, 0.24, 0.38, 0.52, 0.66]
+    pts = [Vector((0.0, 0.0, z)) for z in zs]
+    rx = [0.025, 0.024, 0.024, 0.025, 0.026]
+    ry = [0.026, 0.025, 0.025, 0.026, 0.027]
+    add_lofted_tube(bm_wood, pts, rx, ry, sides=7)
+    add_knot(bm_wood, Vector((0.02, 0.01, 0.38)), Vector((0.8, 0.3, 0.3)), 0.010, 0.016)
     o_wood = new_obj("Shaft", bm_wood, mat_wood)
 
-    # 2. Stone socket collar + pointed concave spade blade (z = 0.38 .. 0.74)
+    # 2. Stone socket collar + pointed concave spade blade (z = 0.64 .. 0.98)
     bm_stone = bmesh.new()
-    # Socket collar + spine rib
     add_lofted_tube(
         bm_stone,
-        [Vector((0, 0, 0.37)), Vector((0, -0.005, 0.45)), Vector((0, -0.002, 0.58))],
+        [Vector((0, 0, 0.63)), Vector((0, 0.005, 0.71)), Vector((0, 0.002, 0.83))],
         [0.034, 0.032, 0.016],
         [0.034, 0.030, 0.018],
         sides=7,
     )
 
-    # Concave pointed spade scoop (front concave face toward -Y)
+    # Concave pointed spade scoop (hollow scoop faces +Y -> upward when scooping dirt!)
     scoop_rows = [
         # (z, half_width, edge_y, center_y, thickness)
-        (0.43, 0.088, -0.018, 0.006, 0.016),
-        (0.53, 0.102, -0.024, 0.008, 0.015),
-        (0.63, 0.078, -0.018, 0.005, 0.012),
-        (0.73, 0.010, -0.006, -0.004, 0.006),
+        (0.69, 0.090, 0.020, -0.006, 0.016),
+        (0.79, 0.104, 0.026, -0.008, 0.015),
+        (0.89, 0.078, 0.018, -0.005, 0.012),
+        (0.98, 0.010, 0.006, 0.004, 0.006),
     ]
     rings = []
     for z, hw, ey, cy, th in scoop_rows:
-        # 6-point cross section (front left -> front center -> front right -> back right -> back center -> back left)
         ring = [
             bm_stone.verts.new(Vector((-hw, ey - th * 0.5, z))),
             bm_stone.verts.new(Vector((0.0, cy - th * 0.5, z))),
