@@ -79,6 +79,7 @@ const COPPER := 13
 const ItemDB := preload("res://src/core/item_db.gd")
 const Loc := preload("res://src/core/loc.gd")
 const CreativeInv := preload("res://src/player/creative_inv.gd")
+const HeldItemRenderer := preload("res://src/player/held_item_renderer.gd")
 
 @onready var model: Node3D = $Model
 @onready var anim: AnimationPlayer = $Model/AnimationPlayer
@@ -137,6 +138,17 @@ var _hand_rng := RandomNumberGenerator.new()
 var _cam_probe_shape := SphereShape3D.new()
 var _cam_probe_params := PhysicsShapeQueryParameters3D.new()
 
+# --- Отображение активного предмета в руке (3-е и 1-е лицо) ---
+const FP_BASE_POS := Vector3(17.0, -16.0, -27.0)
+const FP_BASE_ROT_DEG := Vector3(14.0, -152.0, 8.0)
+const FP_SCALE := 0.36
+var _hand_attachment: BoneAttachment3D = null
+var _hand_mount: Node3D = null
+var _fp_mount: Node3D = null
+var _equipped_item_id: StringName = &"__uninitialized__"
+var _fp_bob_phase := 0.0
+var _fp_equip_offset := 0.0
+
 func _ready() -> void:
 	# Группа, по которой чат и другие системы находят игрока.
 	add_to_group(&"player")
@@ -172,6 +184,14 @@ func _ready() -> void:
 	# Креатив-инвентарь (отдельный скрипт, легко убрать).
 	creative_inv = CreativeInv.new()
 	add_child(creative_inv)
+
+	_setup_held_item_mounts()
+	if hotbar != null:
+		if hotbar.has_signal("slot_selected"):
+			hotbar.connect("slot_selected", func(_idx: int): _sync_held_item())
+		if hotbar.has_signal("slot_changed"):
+			hotbar.connect("slot_changed", func(_idx: int): _sync_held_item())
+	_sync_held_item()
 
 	for anim_name in ["Idle", "Walking", "Running"]:
 		var a := anim.get_animation(anim_name)
@@ -266,6 +286,8 @@ func _physics_process(delta: float) -> void:
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
+	_sync_held_item()
+	_update_held_viewmodel(delta, running, horiz_speed)
 
 	# Прозрачный предпросмотр постройки в руке (верстак): зелёный — можно
 	# ставить, красный — поверхность неровная или место занято.
@@ -509,6 +531,7 @@ func _set_first_person(enabled: bool) -> void:
 	else:
 		current_distance = _third_person_distance
 		model.visible = true
+	_update_held_visibility()
 
 func _apply_camera(shoulder: float) -> void:
 	# Орбита вокруг пивота: камера смещена вправо и назад, смотрит параллельно
@@ -952,6 +975,120 @@ func _consume_selected_item() -> void:
 		hotbar.clear_item(index)
 	else:
 		hotbar.set_item(index, StringName(item.get("id", &"")), left)
+
+
+# ---------------------------------------------------------------------------
+# Отображение предмета в правой руке (3-е лицо) и перед камерой (1-е лицо)
+# ---------------------------------------------------------------------------
+
+func _setup_held_item_mounts() -> void:
+	# 1. Крепление от 3-го лица на кость правой кисти Mixamo.
+	var sk := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if sk != null and sk.find_bone("mixamorig_RightHand") >= 0:
+		_hand_attachment = BoneAttachment3D.new()
+		_hand_attachment.name = "RightHandAttachment"
+		_hand_attachment.bone_name = "mixamorig_RightHand"
+		sk.add_child(_hand_attachment)
+
+		_hand_mount = Node3D.new()
+		_hand_mount.name = "HandMount"
+		# Центр сжатой ладони в локальных координатах mixamorig_RightHand.
+		_hand_mount.position = Vector3(3.0, 44.0, 10.5)
+		# Ось рукояти (+Y предмета) -> вдоль большого/указательного пальца (+X кисти),
+		# ударная кромка (+Z предмета) -> вперёд от костяшек (+Y кисти).
+		var rot_basis := Basis(
+			Vector3(0.0, 0.0, 1.0),
+			Vector3(1.0, 0.0, 0.0),
+			Vector3(0.0, 1.0, 0.0)
+		) * Basis(Vector3.RIGHT, deg_to_rad(-18.0))
+		var bone_world_scale := maxf(0.001, _hand_attachment.global_transform.basis.get_scale().x)
+		_hand_mount.basis = rot_basis.scaled(Vector3.ONE * (1.0 / bone_world_scale))
+		_hand_attachment.add_child(_hand_mount)
+
+	# 2. Крепление от 1-го лица (viewmodel на Camera3D).
+	if camera != null:
+		_fp_mount = Node3D.new()
+		_fp_mount.name = "FirstPersonHeldMount"
+		_fp_mount.position = FP_BASE_POS
+		_fp_mount.rotation_degrees = FP_BASE_ROT_DEG
+		_fp_mount.scale = Vector3.ONE * FP_SCALE
+		_fp_mount.visible = false
+		camera.add_child(_fp_mount)
+
+
+func _sync_held_item() -> void:
+	var item_id := _active_item_id()
+	if item_id == _equipped_item_id:
+		_update_held_visibility()
+		return
+	_equipped_item_id = item_id
+	_fp_equip_offset = -9.0
+
+	if _hand_mount != null:
+		for child in _hand_mount.get_children():
+			_hand_mount.remove_child(child)
+			child.queue_free()
+		if item_id != &"":
+			var node_3p := HeldItemRenderer.build_held_node(item_id, false)
+			if node_3p != null:
+				_hand_mount.add_child(node_3p)
+
+	if _fp_mount != null:
+		for child in _fp_mount.get_children():
+			_fp_mount.remove_child(child)
+			child.queue_free()
+		if item_id != &"":
+			var node_1p := HeldItemRenderer.build_held_node(item_id, true)
+			if node_1p != null:
+				_fp_mount.add_child(node_1p)
+
+	_update_held_visibility()
+
+
+func _update_held_visibility() -> void:
+	var has_item := _equipped_item_id != &"" and _equipped_item_id != &"__uninitialized__"
+	if _hand_mount != null:
+		_hand_mount.visible = has_item and not first_person
+	if _fp_mount != null:
+		_fp_mount.visible = has_item and first_person and not _is_ui_open()
+
+
+func _update_held_viewmodel(delta: float, running: bool, horiz_speed: float) -> void:
+	if _fp_mount == null:
+		return
+	_update_held_visibility()
+	_fp_equip_offset = move_toward(_fp_equip_offset, 0.0, 65.0 * delta)
+
+	if not _fp_mount.visible:
+		return
+
+	# Покачивание при ходьбе и беге.
+	var bob_x := 0.0
+	var bob_y := 0.0
+	if is_on_floor() and horiz_speed > 25.0 and not is_attacking:
+		var freq := 13.0 if running else 8.5
+		var amp := 1.45 if running else 0.85
+		_fp_bob_phase += delta * freq
+		bob_x = cos(_fp_bob_phase * 0.5) * amp
+		bob_y = -absf(sin(_fp_bob_phase * 0.5)) * amp * 0.9
+	else:
+		_fp_bob_phase = 0.0
+
+	# Взмах инструментом/предметом при атаке от 1-го лица.
+	var swing_pos := Vector3.ZERO
+	var swing_rot := Vector3.ZERO
+	if is_attacking and anim != null and anim.current_animation == "Attack":
+		var length := maxf(0.01, anim.current_animation_length)
+		var t := clampf(anim.current_animation_position / length, 0.0, 1.0)
+		var arc := sin(t * PI)
+		var strike := sin(minf(1.0, t * 1.45) * PI)
+		swing_pos = Vector3(-5.5 * strike, -3.5 * arc + 2.0 * sin(t * TAU), -5.0 * strike)
+		swing_rot = Vector3(52.0 * strike, 18.0 * strike, -22.0 * arc)
+
+	var target_pos := FP_BASE_POS + Vector3(bob_x, bob_y + _fp_equip_offset, 0.0) + swing_pos
+	var target_rot := FP_BASE_ROT_DEG + swing_rot
+	_fp_mount.position = _fp_mount.position.lerp(target_pos, clampf(22.0 * delta, 0.0, 1.0))
+	_fp_mount.rotation_degrees = _fp_mount.rotation_degrees.lerp(target_rot, clampf(24.0 * delta, 0.0, 1.0))
 
 # ---------------------------------------------------------------------------
 # Постановка построек (верстак): прозрачный предпросмотр + проверка места

@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" path="res://assets/tools/Pickaxe.png" id="1_ixunl"]
 [ext_resource type="Script" path="res://data/items/item_def.gd" id="2_0tumq"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/pickaxe.glb" id="3_model"]
 
 [resource]
 script = ExtResource("2_0tumq")
@@ -11,3 +12,4 @@ icon = ExtResource("1_ixunl")
 kind = 2
 max_stack = 1
 tool_voxel_types = Array[int]([3, 5, 6, 7, 8, 9, 10, 11, 13])
+model_3d = ExtResource("3_model")

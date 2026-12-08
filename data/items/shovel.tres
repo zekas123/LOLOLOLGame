@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" path="res://assets/tools/Shovel.png" id="1_1wpxi"]
 [ext_resource type="Script" path="res://data/items/item_def.gd" id="2_whifd"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/shovel.glb" id="3_model"]
 
 [resource]
 script = ExtResource("2_whifd")
@@ -11,3 +12,4 @@ icon = ExtResource("1_1wpxi")
 kind = 2
 max_stack = 1
 tool_voxel_types = Array[int]([1, 2])
+model_3d = ExtResource("3_model")

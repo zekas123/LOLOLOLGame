@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" path="res://assets/tools/axe.png" id="1_vijfb"]
 [ext_resource type="Script" path="res://data/items/item_def.gd" id="2_o1dmp"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/axe.glb" id="3_model"]
 
 [resource]
 script = ExtResource("2_o1dmp")
@@ -11,3 +12,4 @@ icon = ExtResource("1_vijfb")
 kind = 2
 max_stack = 1
 tool_chops_trees = true
+model_3d = ExtResource("3_model")

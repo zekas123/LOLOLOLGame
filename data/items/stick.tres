@@ -2,9 +2,11 @@
 
 [ext_resource type="Texture2D" path="res://assets/items/stick.png" id="1_30qhw"]
 [ext_resource type="Script" path="res://data/items/item_def.gd" id="2_7yhqi"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/stick.glb" id="3_model"]
 
 [resource]
 script = ExtResource("2_7yhqi")
 id = &"stick"
 display_name = "Палка"
 icon = ExtResource("1_30qhw")
+model_3d = ExtResource("3_model")
