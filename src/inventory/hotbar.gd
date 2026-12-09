@@ -48,23 +48,7 @@ func _ready() -> void:
 	if loc_node != null and loc_node.has_signal("locale_changed"):
 		loc_node.connect("locale_changed", func(_l: String): _update_world_button_text())
 
-	# Стартовый набор инструментов: без них блоки не ломаются.
-	add_item(&"pickaxe", 1)
-	add_item(&"shovel", 1)
-	add_item(&"axe", 1)
-	# Все станки сразу в наличии:
-	add_item(&"workbench", 1)
-	add_item(&"sawmill", 1)
-	add_item(&"grindstone", 1)
-	add_item(&"chest", 1)
-	# Ресурсы под крафт печи:
-	add_item(&"stone", 4)
-	add_item(&"boards", 4)
-	add_item(&"coal", 4)
-	# Тестовый набор под печь:
-	add_item(&"furnace", 1)
-	add_item(&"iron", 20)
-	add_item(&"coal", 20)
+	# Игрок начинает с пустыми руками (GM-набор доступен по K или /gm).
 
 
 # ---------------------------------------------------------------------------
@@ -346,14 +330,6 @@ func save_inventory_to_file() -> void:
 func load_inventory_from_save() -> void:
 	var file = FileAccess.open("user://inventory_save.json", FileAccess.READ)
 	if file == null:
-		# Сохранения ещё нет — гарантируем все станки и стартовый набор.
-		ensure_item(&"workbench", 1)
-		ensure_item(&"sawmill", 1)
-		ensure_item(&"grindstone", 1)
-		ensure_item(&"chest", 1)
-		ensure_item(&"furnace", 1)
-		ensure_item(&"iron", 20)
-		ensure_item(&"coal", 20)
 		return
 	var json_str = file.get_line()
 	file.close()
@@ -389,15 +365,6 @@ func load_inventory_from_save() -> void:
 		var inv_node := _find_node_by_name(get_tree().current_scene, "Inventory")
 		if inv_node != null and inv_node.has_method("load_save_data"):
 			inv_node.load_save_data(inv_data)
-
-	# Верстак должен быть всегда: если в сохранении его не было — выдаём.
-	ensure_item(&"workbench", 1)
-	ensure_item(&"sawmill", 1)
-	ensure_item(&"grindstone", 1)
-	ensure_item(&"chest", 1)
-	ensure_item(&"furnace", 1)
-	ensure_item(&"iron", 20)
-	ensure_item(&"coal", 20)
 
 ## Есть ли предмет в хотбаре или в сетке инвентаря.
 func has_item(item_id: StringName) -> bool:

@@ -1,4 +1,6 @@
 res://data/items/axe.tres
+res://data/items/axe_head.tres
+res://data/items/axe_head_blank.tres
 res://data/items/boards.tres
 res://data/items/chest.tres
 res://data/items/coal.tres
@@ -20,14 +22,19 @@ res://data/items/iron_ingot.tres
 res://data/items/log.tres
 res://data/items/pebble.tres
 res://data/items/pickaxe.tres
+res://data/items/pickaxe_head.tres
+res://data/items/pickaxe_head_blank.tres
 res://data/items/ruby.tres
 res://data/items/sawmill.tres
 res://data/items/shovel.tres
+res://data/items/shovel_head.tres
+res://data/items/shovel_head_blank.tres
 res://data/items/silver.tres
 res://data/items/stick.tres
 res://data/items/stone.tres
 res://data/items/stone_blade.tres
 res://data/items/stone_blade_blank.tres
+res://data/items/stone_spear.tres
 res://data/items/stone_sword.tres
 res://data/items/sword_hilt.tres
 res://data/items/wood.tres

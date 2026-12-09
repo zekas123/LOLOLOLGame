@@ -427,7 +427,7 @@ func _physics_process(delta: float) -> void:
 		var tool_id := _active_tool_id()
 		if tool_id != &"" and ItemDB.tool_chops_trees(tool_id):
 			_use_tool(tool_id)
-			chop_cooldown = ItemDB.tool_cooldown(tool_id)
+			chop_cooldown = ItemDB.tool_cooldown_for(tool_id, _active_item_meta())
 		elif _active_item_id() == &"":
 			_punch_tree(interaction_ray.get_collider())
 	elif hovering_terrain and lmb_held and not _is_ui_open() and chop_cooldown <= 0.0:
@@ -785,6 +785,7 @@ func _use_tool(tool_id: StringName) -> void:
 		_face_point(hit_point)
 		target.take_damage(ItemDB.tool_power(tool_id))
 		_play_attack()
+		_consume_tool_durability()
 		return
 
 	# Воксельный террейн: только разрешённые типы блоков.
@@ -804,11 +805,13 @@ func _use_tool(tool_id: StringName) -> void:
 		var allowed := ItemDB.tool_voxel_types(tool_id)
 		if ItemDB.tool_chops_trees(tool_id) and voxel_type == WOOD:
 			allowed = [WOOD]
-		target.dig_at(hit_point, hit_normal, allowed)
+		var dig_r := ItemDB.tool_dig_radius(tool_id)
+		target.dig_at(hit_point, hit_normal, allowed, dig_r)
 		if tool_id == &"shovel":
 			_play_dig()
 		else:
 			_play_attack()
+		_consume_tool_durability()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
 ## Блок добавляется прямо в воксельный террейн, поэтому сглаживается
@@ -880,7 +883,9 @@ func _handle_lmb() -> void:
 			_consume_selected_item()
 		return
 	if ItemDB.is_tool_item(item_id):
-		_use_tool(item_id)
+		if chop_cooldown <= 0.0:
+			_use_tool(item_id)
+			chop_cooldown = ItemDB.tool_cooldown_for(item_id, _active_item_meta())
 		return
 	# Предмет со своим скриптом (items/item_behavior.gd).
 	var behavior := ItemDB.behavior(item_id)
@@ -1062,14 +1067,55 @@ func _try_open_furnace() -> bool:
 	furnace_ui.open(target)
 	return true
 
-## ПКМ с деревянной рукоятью меча в руке открывает окно сборки меча.
+## ПКМ с деревянной рукоятью меча или палкой в руке открывает окно сборки.
 func _try_open_sword_assembly() -> bool:
-	if _active_item_id() != &"sword_hilt":
+	var aid := _active_item_id()
+	if aid != &"sword_hilt" and aid != &"stick":
 		return false
 	if sword_assembly_ui == null or not sword_assembly_ui.has_method("open"):
 		return false
-	sword_assembly_ui.open()
+	sword_assembly_ui.open("tool" if aid == &"stick" else "sword")
 	return true
+
+
+## Тратит 1 единицу прочности активного инструмента (если у него задан max_durability).
+func _consume_tool_durability() -> void:
+	if hotbar == null or not hotbar.has_method("get_item"):
+		return
+	var idx: int = hotbar.get_selected()
+	var item: Dictionary = hotbar.get_item(idx)
+	var item_id := StringName(item.get("id", &""))
+	if item_id == &"" or not ItemDB.has_durability(item_id):
+		return
+	var meta: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
+	meta = ItemDB.init_durability_meta(item_id, meta)
+	var cur := int(meta.get("durability", 1)) - 1
+	if cur <= 0:
+		hotbar.clear_item(idx)
+		print(Loc.t("hints.item_broke", {"item": ItemDB.display_name(item_id)}))
+	else:
+		meta["durability"] = cur
+		hotbar.set_item(idx, item_id, int(item.get("count", 1)), meta)
+
+
+## Тратит 1 единицу прочности оружия в слоте [F] при попадании по мобу.
+func _consume_weapon_durability() -> void:
+	if hotbar == null or not hotbar.has_method("get_weapon_item"):
+		return
+	var w: Dictionary = hotbar.get_weapon_item()
+	var wid := StringName(w.get("id", &""))
+	if wid == &"" or not ItemDB.has_durability(wid):
+		return
+	var meta: Dictionary = w.get("meta", {}) if w.get("meta") is Dictionary else {}
+	meta = ItemDB.init_durability_meta(wid, meta)
+	var cur := int(meta.get("durability", 1)) - 1
+	if cur <= 0:
+		hotbar.clear_weapon_item()
+		_exit_combat()
+		print(Loc.t("hints.item_broke", {"item": ItemDB.display_name(wid)}))
+	else:
+		meta["durability"] = cur
+		hotbar.set_weapon_item(wid, 1, meta)
 
 ## id предмета в активном слоте хотбара (пустая строка, если слот пуст). В боевом режиме всегда пусто:
 ## инструменты и постановка блоков в бою отключены.
@@ -1377,6 +1423,7 @@ func _process_sword_hit_window() -> void:
 		if mob.has_method("take_damage"):
 			var kb := flat.normalized() if dist > 1.0 else facing
 			mob.call("take_damage", dmg, kb)
+		_consume_weapon_durability()
 
 
 func take_damage(amount: int, knockback_dir: Vector3 = Vector3.ZERO) -> void:

@@ -4,7 +4,7 @@ extends StaticBody3D
 
 const LOG_DROP := 10
 
-@export var max_health: int = 3
+@export var max_health: int = 10
 var current_health: int
 var _hit_tween: Tween = null
 

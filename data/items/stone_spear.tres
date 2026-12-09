@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/stone_spear.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/stone_spear.glb" id="3_model"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"stone_spear"
+display_name = "Каменное копьё"
+description = "Первое орудие выживания: копает землю и обычный камень по 1 блоку (руды не берёт), валит дерево за 10 ударов. Низкая прочность."
+icon = ExtResource("1_icon")
+kind = 2
+max_stack = 1
+tool_voxel_types = Array[int]([1, 2, 3])
+tool_chops_trees = true
+tool_power = 1
+tool_cooldown = 0.55
+tool_dig_radius = 0.65
+max_durability = 20
+model_3d = ExtResource("3_model")

@@ -22,6 +22,15 @@ extends RefCounted
 const RECIPES := [
 	# --- Крафт в инвентаре ---
 	{
+		"id": &"stone_spear",
+		"result": &"stone_spear",
+		"amount": 1,
+		"ingredients": {&"stick": 2, &"pebble": 2},
+		"success_chance": 0.85,
+		"craft_time": 1.5,
+		"station": &"inventory",
+	},
+	{
 		"id": &"workbench",
 		"result": &"workbench",
 		"amount": 1,
@@ -40,32 +49,32 @@ const RECIPES := [
 		"station": &"inventory",
 	},
 
-	# --- Крафт на верстаке ---
+	# --- Крафт на верстаке (заготовки каменных инструментов под заточку) ---
 	{
-		"id": &"shovel",
-		"result": &"shovel",
+		"id": &"shovel_head_blank",
+		"result": &"shovel_head_blank",
 		"amount": 1,
-		"ingredients": {&"stick": 1, &"pebble": 1},
-		"success_chance": 0.9, # каменная лопата — 90%
-		"craft_time": 1.5,
+		"ingredients": {&"stone": 1, &"pebble": 2},
+		"success_chance": 0.9,
+		"craft_time": 1.8,
 		"station": &"workbench",
 	},
 	{
-		"id": &"axe",
-		"result": &"axe",
+		"id": &"axe_head_blank",
+		"result": &"axe_head_blank",
 		"amount": 1,
-		"ingredients": {&"stick": 1, &"pebble": 1},
-		"success_chance": 0.7, # каменный топор — 70%
-		"craft_time": 1.5,
+		"ingredients": {&"stone": 2, &"pebble": 2},
+		"success_chance": 0.85,
+		"craft_time": 2.0,
 		"station": &"workbench",
 	},
 	{
-		"id": &"pickaxe",
-		"result": &"pickaxe",
+		"id": &"pickaxe_head_blank",
+		"result": &"pickaxe_head_blank",
 		"amount": 1,
-		"ingredients": {&"stick": 1, &"pebble": 1},
-		"success_chance": 0.5, # каменная кирка — 50%
-		"craft_time": 1.5,
+		"ingredients": {&"stone": 3, &"pebble": 2},
+		"success_chance": 0.85,
+		"craft_time": 2.0,
 		"station": &"workbench",
 	},
 	{

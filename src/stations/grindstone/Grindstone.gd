@@ -23,6 +23,19 @@ const Loc := preload("res://src/core/loc.gd")
 ## Пониженный шанс успешной повторной переточки уже готового каменного лезвия (по умолчанию 35%).
 @export_range(0.05, 0.95, 0.05) var blade_regrind_chance: float = 0.35
 
+const SHARPEN_BLANKS := {
+	&"stone_blade_blank": &"stone_blade",
+	&"pickaxe_head_blank": &"pickaxe_head",
+	&"axe_head_blank": &"axe_head",
+	&"shovel_head_blank": &"shovel_head",
+}
+const SHARPENED_PARTS := {
+	&"stone_blade": true,
+	&"pickaxe_head": true,
+	&"axe_head": true,
+	&"shovel_head": true,
+}
+
 const RECIPES := {
 	&"stone": {
 		"success_id": &"pebble",
@@ -44,6 +57,36 @@ const RECIPES := {
 		"tier_from": 0,
 		"tier_to": 0,
 	},
+	&"pickaxe_head_blank": {
+		"success_id": &"pickaxe_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 1.0,
+		"fail_id": &"",
+		"time": 2.2,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
+	&"axe_head_blank": {
+		"success_id": &"axe_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 1.0,
+		"fail_id": &"",
+		"time": 2.2,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
+	&"shovel_head_blank": {
+		"success_id": &"shovel_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 1.0,
+		"fail_id": &"",
+		"time": 2.0,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
 	&"stone_blade": {
 		"success_id": &"stone_blade",
 		"min_amount": 1,
@@ -52,6 +95,39 @@ const RECIPES := {
 		"fail_id": &"pebble",
 		"fail_max_amount": 2,
 		"time": 2.4,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
+	&"pickaxe_head": {
+		"success_id": &"pickaxe_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 0.35,
+		"fail_id": &"pebble",
+		"fail_max_amount": 2,
+		"time": 2.4,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
+	&"axe_head": {
+		"success_id": &"axe_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 0.35,
+		"fail_id": &"pebble",
+		"fail_max_amount": 2,
+		"time": 2.4,
+		"tier_from": 0,
+		"tier_to": 0,
+	},
+	&"shovel_head": {
+		"success_id": &"shovel_head",
+		"min_amount": 1,
+		"max_amount": 1,
+		"chance": 0.35,
+		"fail_id": &"pebble",
+		"fail_max_amount": 2,
+		"time": 2.2,
 		"tier_from": 0,
 		"tier_to": 0,
 	},
@@ -220,7 +296,7 @@ func _has_valid_input() -> bool:
 	var in_count := int(_slots[0].get("count", 0))
 	if in_id == &"" or in_count <= 0 or not RECIPES.has(in_id):
 		return false
-	if in_id == &"stone_blade":
+	if SHARPENED_PARTS.has(in_id):
 		var m: Dictionary = _slots[0].get("meta", {}) if _slots[0].get("meta") is Dictionary else {}
 		if int(m.get("quality", 0)) >= 100:
 			return false
@@ -236,7 +312,7 @@ func get_blocker_reason() -> String:
 		return ""
 	if not RECIPES.has(in_id):
 		return Loc.t("grindstone.blocker_invalid")
-	if in_id == &"stone_blade":
+	if SHARPENED_PARTS.has(in_id):
 		var m: Dictionary = _slots[0].get("meta", {}) if _slots[0].get("meta") is Dictionary else {}
 		if int(m.get("quality", 0)) >= 100:
 			return Loc.t("grindstone.ev_blade_max")
@@ -290,40 +366,41 @@ func _finish_active_item() -> void:
 	if in_id == &"" or not RECIPES.has(in_id):
 		return
 
-	# 1) Первичная заточка каменной заготовки лезвия (прогрессивное качество 1..100)
-	if in_id == &"stone_blade_blank":
+	# 1) Первичная заточка каменной заготовки лезвия или наконечника (прогрессивное качество 1..100)
+	if SHARPEN_BLANKS.has(in_id):
+		var out_id: StringName = SHARPEN_BLANKS[in_id]
 		var q := roll_blade_quality()
 		var out_meta := {"quality": q}
-		_add_to_slot(1, &"stone_blade", 1, out_meta)
+		_add_to_slot(1, out_id, 1, out_meta)
 		_session_success += 1
 		var g_name := ItemDB.quality_grade_name(q)
 		if q >= 93:
 			_push_event(Loc.t("grindstone.ev_blade_ideal", {
-				"item": ItemDB.display_name(&"stone_blade"),
+				"item": ItemDB.display_name(out_id),
 				"quality": q,
 				"grade": g_name,
 			}), "jackpot")
 		else:
 			_push_event(Loc.t("grindstone.ev_blade_done", {
-				"item": ItemDB.display_name(&"stone_blade"),
+				"item": ItemDB.display_name(out_id),
 				"quality": q,
 				"grade": g_name,
 			}), "success")
 		return
 
-	# 2) Рискованная повторная переточка уже готового каменного лезвия
-	if in_id == &"stone_blade":
+	# 2) Рискованная повторная переточка уже готового каменного лезвия/наконечника
+	if SHARPENED_PARTS.has(in_id):
 		var old_q := clampi(int(in_meta.get("quality", 25)), 1, 100)
 		var roll_re := _rng.randf()
 		if roll_re < blade_regrind_chance:
 			var fresh_q := roll_blade_quality()
 			var boosted_q := clampi(maxi(old_q + _rng.randi_range(4, 14), fresh_q), 1, 100)
-			_add_to_slot(1, &"stone_blade", 1, {"quality": boosted_q})
+			_add_to_slot(1, in_id, 1, {"quality": boosted_q})
 			_session_success += 1
 			var g_name := ItemDB.quality_grade_name(boosted_q)
 			if boosted_q >= 93:
 				_push_event(Loc.t("grindstone.ev_blade_ideal", {
-					"item": ItemDB.display_name(&"stone_blade"),
+					"item": ItemDB.display_name(in_id),
 					"quality": boosted_q,
 					"grade": g_name,
 				}), "jackpot")
@@ -388,7 +465,7 @@ func can_promote_output() -> bool:
 	var out_meta: Dictionary = _slots[1].get("meta", {}) if _slots[1].get("meta") is Dictionary else {}
 	if out_id == &"" or out_count <= 0 or not RECIPES.has(out_id):
 		return false
-	if out_id == &"stone_blade" and int(out_meta.get("quality", 0)) >= 100:
+	if SHARPENED_PARTS.has(out_id) and int(out_meta.get("quality", 0)) >= 100:
 		return false
 	var in_id := StringName(_slots[0].get("id", &""))
 	var in_count := int(_slots[0].get("count", 0))
@@ -432,7 +509,7 @@ func get_recipe_for(item_id: StringName) -> Dictionary:
 	if not RECIPES.has(item_id):
 		return {}
 	var rec: Dictionary = (RECIPES[item_id] as Dictionary).duplicate(true)
-	if item_id == &"stone_blade":
+	if SHARPENED_PARTS.has(item_id):
 		rec["chance"] = blade_regrind_chance
 	return rec
 
@@ -479,7 +556,7 @@ func add_item_leftover(item_id: StringName, amount: int, meta: Dictionary = {}) 
 	if not ItemDB.has(item_id) or amount <= 0 or not RECIPES.has(item_id):
 		return amount
 	var clean_meta := meta.duplicate(true) if meta != null else {}
-	if item_id == &"stone_blade" and int(clean_meta.get("quality", 0)) >= 100:
+	if SHARPENED_PARTS.has(item_id) and int(clean_meta.get("quality", 0)) >= 100:
 		return amount
 
 	var cur_id := StringName(_slots[0].get("id", &""))

@@ -565,7 +565,7 @@ func _deposit_to_station(source: String, index: int, limit: int) -> void:
 			_show_local_msg(Loc.t("grindstone.msg_wrong_input"), MUTED)
 		return
 
-	if item_id == &"stone_blade" and int(meta.get("quality", 0)) >= 100:
+	if (item_id == &"stone_blade" or item_id == &"pickaxe_head" or item_id == &"axe_head" or item_id == &"shovel_head") and int(meta.get("quality", 0)) >= 100:
 		_show_local_msg(Loc.t("grindstone.msg_blade_100_max"), GOLD)
 		return
 
@@ -672,7 +672,7 @@ func _refresh() -> void:
 					"time": t,
 				})
 				_odds_label.add_theme_color_override("font_color", GOOD)
-			elif preview_id == &"stone_blade_blank":
+			elif preview_id == &"stone_blade_blank" or preview_id == &"pickaxe_head_blank" or preview_id == &"axe_head_blank" or preview_id == &"shovel_head_blank":
 				var k_val := float(_station.call("get_blade_quality_exponent")) if _station.has_method("get_blade_quality_exponent") else 2.5
 				_odds_label.text = Loc.t("grindstone.odds_blade_blank", {
 					"target": ItemDB.display_name(succ_id),
@@ -680,7 +680,7 @@ func _refresh() -> void:
 					"time": t,
 				})
 				_odds_label.add_theme_color_override("font_color", GOOD)
-			elif preview_id == &"stone_blade":
+			elif preview_id == &"stone_blade" or preview_id == &"pickaxe_head" or preview_id == &"axe_head" or preview_id == &"shovel_head":
 				var fail_pct := 100 - chance_pct
 				var fail_id := StringName(rec.get("fail_id", &"pebble"))
 				var cur_q := clampi(int(preview_meta.get("quality", 25)), 1, 100)

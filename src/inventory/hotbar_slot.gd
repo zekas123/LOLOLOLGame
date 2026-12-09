@@ -25,6 +25,8 @@ var _icon: TextureRect
 var _count: Label
 var _number: Label
 var _quality_badge: Label
+var _dur_bg: ColorRect
+var _dur_fill: ColorRect
 
 
 ## Создаёт содержимое слота. Вызывается один раз после new().
@@ -89,6 +91,25 @@ func configure(slot_index: int, slot_size: float) -> void:
 	_quality_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_quality_badge)
 
+	_dur_bg = ColorRect.new()
+	_dur_bg.name = "DurabilityBg"
+	_dur_bg.color = Color(0.05, 0.05, 0.07, 0.88)
+	_dur_bg.visible = false
+	_dur_bg.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_dur_bg.offset_left = 6.0
+	_dur_bg.offset_right = -6.0
+	_dur_bg.offset_top = -7.0
+	_dur_bg.offset_bottom = -3.0
+	_dur_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_dur_bg)
+
+	_dur_fill = ColorRect.new()
+	_dur_fill.name = "DurabilityFill"
+	_dur_fill.color = Color(0.35, 0.90, 0.45, 1.0)
+	_dur_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dur_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dur_bg.add_child(_dur_fill)
+
 	_apply_style()
 
 
@@ -138,6 +159,21 @@ func _set_amount(amount: int) -> void:
 
 
 func _set_meta(meta: Dictionary) -> void:
+	if _dur_bg != null and _dur_fill != null:
+		if not meta.is_empty() and meta.has("durability") and meta.has("max_durability"):
+			var max_d := maxi(1, int(meta.get("max_durability", 1)))
+			var cur_d := clampi(int(meta.get("durability", max_d)), 0, max_d)
+			var ratio := clampf(float(cur_d) / float(max_d), 0.0, 1.0)
+			_dur_bg.visible = true
+			_dur_fill.anchor_right = ratio
+			if ratio > 0.5:
+				_dur_fill.color = Color(0.35, 0.90, 0.45, 1.0)
+			elif ratio > 0.25:
+				_dur_fill.color = Color(0.95, 0.78, 0.28, 1.0)
+			else:
+				_dur_fill.color = Color(0.95, 0.32, 0.28, 1.0)
+		else:
+			_dur_bg.visible = false
 	if _quality_badge == null:
 		return
 	if meta.is_empty() or not meta.has("quality"):

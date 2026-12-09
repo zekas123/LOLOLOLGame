@@ -221,23 +221,34 @@ static func display_name_for(id: StringName, meta: Dictionary = {}) -> String:
 
 static func tooltip_for(id: StringName, meta: Dictionary = {}) -> String:
 	var base := display_name(id)
+	var lines: Array[String] = [base]
 	if not meta.is_empty() and meta.has("quality"):
 		var q := clampi(int(meta.get("quality", 0)), 1, 100)
 		var g_name := quality_grade_name(q)
 		if is_weapon_item(id):
 			var dmg := weapon_damage(id, meta)
-			return Loc.t("quality.weapon_tooltip", {
-				"item": base,
+			lines.append(Loc.t("quality.weapon_tooltip_short", {
 				"quality": q,
 				"grade": g_name,
 				"damage": dmg,
-			})
-		return Loc.t("quality.item_tooltip", {
-			"item": base,
-			"quality": q,
-			"grade": g_name,
-		})
-	return base
+			}, "Качество: %d/100 (%s)\nУрон: %d" % [q, g_name, dmg]))
+		elif is_tool_item(id):
+			var cd := tool_cooldown_for(id, meta)
+			lines.append(Loc.t("quality.tool_tooltip_short", {
+				"quality": q,
+				"grade": g_name,
+				"cd": "%.2f" % cd,
+			}, "Качество: %d/100 (%s)\nПауза удара: %.2f с" % [q, g_name, cd]))
+		else:
+			lines.append(Loc.t("quality.blade_tooltip_short", {
+				"quality": q,
+				"grade": g_name,
+			}, "Качество: %d/100 — %s" % [q, g_name]))
+	if has_durability(id):
+		var max_d := max_durability_for(id, meta)
+		var cur_d := clampi(int(meta.get("durability", max_d)), 0, max_d)
+		lines.append(Loc.t("quality.durability_line", {"cur": cur_d, "max": max_d}, "Прочность: %d / %d" % [cur_d, max_d]))
+	return "\n".join(lines)
 
 ## Все зарегистрированные id.
 static func all_ids() -> Array[StringName]:
@@ -320,6 +331,47 @@ static func tool_power(id: StringName) -> int:
 
 static func tool_cooldown(id: StringName) -> float:
 	return float(tool_data(id).get("cooldown", 0.45))
+
+static func tool_cooldown_for(id: StringName, meta: Dictionary = {}) -> float:
+	var base_cd := tool_cooldown(id)
+	if meta.has("quality"):
+		var q := clampi(int(meta.get("quality", 50)), 1, 100)
+		# Q=1 -> 1.25x медленнее, Q=50 -> ~1.0x, Q=100 -> 0.70x быстрее
+		var mult := lerpf(1.25, 0.70, float(q - 1) / 99.0)
+		return maxf(0.12, base_cd * mult)
+	return base_cd
+
+static func tool_dig_radius(id: StringName) -> float:
+	var def = _item(id)
+	if def == null or def.kind_string() != "tool":
+		return 1.0
+	return float(def.tool_dig_radius)
+
+static func has_durability(id: StringName) -> bool:
+	var def = _item(id)
+	return def != null and int(def.max_durability) > 0
+
+static func max_durability_for(id: StringName, meta: Dictionary = {}) -> int:
+	var def = _item(id)
+	if def == null or int(def.max_durability) <= 0:
+		return 0
+	if meta.has("max_durability"):
+		return maxi(1, int(meta.get("max_durability", 1)))
+	var base := int(def.max_durability)
+	if meta.has("quality"):
+		var q := clampi(int(meta.get("quality", 50)), 1, 100)
+		return maxi(1, int(round(float(base) * lerpf(0.65, 1.45, float(q - 1) / 99.0))))
+	return base
+
+static func init_durability_meta(id: StringName, meta: Dictionary = {}) -> Dictionary:
+	var out := meta.duplicate(true) if meta != null else {}
+	if not has_durability(id):
+		return out
+	var max_d := max_durability_for(id, out)
+	out["max_durability"] = max_d
+	if not out.has("durability"):
+		out["durability"] = max_d
+	return out
 
 ## Может ли инструмент копать данный тип вокселя.
 static func tool_can_mine_voxel(id: StringName, voxel_type: int) -> bool:

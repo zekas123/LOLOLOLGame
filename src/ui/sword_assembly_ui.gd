@@ -17,14 +17,25 @@ const MUTED := Color(0.56, 0.58, 0.68, 1.0)
 const GOOD := Color(0.45, 0.94, 0.54, 1.0)
 const WARN := Color(1.0, 0.75, 0.34, 1.0)
 
+const TOOL_HEAD_TO_RESULT := {
+	&"pickaxe_head": &"pickaxe",
+	&"axe_head": &"axe",
+	&"shovel_head": &"shovel",
+}
+
 var _root: Control = null
 var _hotbar: Node = null
 var _inventory: Node = null
 var _is_open := false
+var _mode := "sword" # "sword" (рукоять + лезвие) | "tool" (палка + наконечник)
 
+var _header_icon: TextureRect = null
+var _title_label: Label = null
+var _sub_label: Label = null
 var _hilt_label: Label = null
 var _list_box: VBoxContainer = null
 var _status_label: Label = null
+var _hint_label: Label = null
 
 
 func _ready() -> void:
@@ -57,10 +68,11 @@ func is_open() -> bool:
 	return _is_open
 
 
-func open() -> void:
+func open(mode: String = "sword") -> void:
 	if _root == null:
 		_build()
 	_close_other_uis()
+	_mode = mode if (mode == "tool" or mode == "sword") else "sword"
 	_is_open = true
 	if _status_label != null:
 		_status_label.text = ""
@@ -96,10 +108,21 @@ func _input(event: InputEvent) -> void:
 # Логика поиска лезвий и сборки меча
 # ---------------------------------------------------------------------------
 
-## Возвращает отсортированный по убыванию качества список всех `stone_blade` у игрока:
+func _wanted_part_ids() -> Dictionary:
+	if _mode == "tool":
+		return TOOL_HEAD_TO_RESULT
+	return {&"stone_blade": &"stone_sword"}
+
+
+func _handle_item_id() -> StringName:
+	return &"stick" if _mode == "tool" else &"sword_hilt"
+
+
+## Возвращает отсортированный по убыванию качества список подходящих отшлифованных частей у игрока:
 ## [{"source": "hotbar"|"grid", "index": int, "id": StringName, "meta": Dictionary, "quality": int}]
 func list_available_blades() -> Array[Dictionary]:
 	var blades: Array[Dictionary] = []
+	var wanted := _wanted_part_ids()
 	var parent := get_parent()
 	if _hotbar == null and parent != null:
 		_hotbar = parent.get_node_or_null("Hotbar")
@@ -111,7 +134,7 @@ func list_available_blades() -> Array[Dictionary]:
 			var item: Dictionary = _hotbar.call("get_item", i)
 			var id := StringName(item.get("id", &""))
 			var cnt := int(item.get("count", 0))
-			if id == &"stone_blade" and cnt > 0:
+			if wanted.has(id) and cnt > 0:
 				var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 				var q := clampi(int(m.get("quality", 50)), 1, 100)
 				blades.append({
@@ -128,7 +151,7 @@ func list_available_blades() -> Array[Dictionary]:
 			var item: Dictionary = _inventory.call("get_grid_item", i)
 			var id := StringName(item.get("id", &""))
 			var cnt := int(item.get("count", 0))
-			if id == &"stone_blade" and cnt > 0:
+			if wanted.has(id) and cnt > 0:
 				var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 				var q := clampi(int(m.get("quality", 50)), 1, 100)
 				blades.append({
@@ -146,109 +169,116 @@ func list_available_blades() -> Array[Dictionary]:
 
 
 func count_hilts() -> int:
+	var hid := _handle_item_id()
 	if _inventory != null and _inventory.has_method("count_item"):
-		return int(_inventory.call("count_item", &"sword_hilt"))
+		return int(_inventory.call("count_item", hid))
 	var total := 0
 	if _hotbar != null and _hotbar.has_method("get_item"):
 		for i in 5:
 			var item: Dictionary = _hotbar.call("get_item", i)
-			if StringName(item.get("id", &"")) == &"sword_hilt":
+			if StringName(item.get("id", &"")) == hid:
 				total += int(item.get("count", 0))
 	return total
 
 
 func _consume_one_hilt() -> bool:
-	# Если рукоять прямо сейчас в активном слоте хотбара — списываем в первую очередь оттуда.
+	var hid := _handle_item_id()
+	# Если рукоять/палка прямо сейчас в активном слоте хотбара — списываем в первую очередь оттуда.
 	if _hotbar != null and _hotbar.has_method("get_selected") and _hotbar.has_method("get_item"):
 		var sel := int(_hotbar.call("get_selected"))
 		var sel_item: Dictionary = _hotbar.call("get_item", sel)
-		if StringName(sel_item.get("id", &"")) == &"sword_hilt" and int(sel_item.get("count", 0)) > 0:
+		if StringName(sel_item.get("id", &"")) == hid and int(sel_item.get("count", 0)) > 0:
 			var rem := int(sel_item.get("count", 0)) - 1
 			if rem > 0:
 				var m: Dictionary = sel_item.get("meta", {}) if sel_item.get("meta") is Dictionary else {}
-				_hotbar.call("set_item", sel, &"sword_hilt", rem, m)
+				_hotbar.call("set_item", sel, hid, rem, m)
 			else:
 				_hotbar.call("clear_item", sel)
 			return true
 	if _inventory != null and _inventory.has_method("consume_item"):
-		return bool(_inventory.call("consume_item", &"sword_hilt", 1))
+		return bool(_inventory.call("consume_item", hid, 1))
 	return false
 
 
-## Собирает меч из 1 `sword_hilt` и выбранного слота с `stone_blade`.
-## Возвращает словарь созданного меча `{"id": &"stone_sword", "meta": {...}, "equipped_weapon_slot": bool}` или `{}`.
+## Собирает меч (sword_hilt + stone_blade) или инструмент (stick + head).
 func assemble_blade(source: String, slot_index: int) -> Dictionary:
+	var wanted := _wanted_part_ids()
 	if count_hilts() <= 0:
-		_set_status(Loc.t("assembly.no_hilt"), WARN)
+		_set_status(Loc.t("assembly.no_stick" if _mode == "tool" else "assembly.no_hilt"), WARN)
 		return {}
 
-	var blade_item: Dictionary = {}
+	var part_item: Dictionary = {}
 	if source == "hotbar" and _hotbar != null:
-		blade_item = _hotbar.call("get_item", slot_index)
+		part_item = _hotbar.call("get_item", slot_index)
 	elif source == "grid" and _inventory != null:
-		blade_item = _inventory.call("get_grid_item", slot_index)
+		part_item = _inventory.call("get_grid_item", slot_index)
 
-	if StringName(blade_item.get("id", &"")) != &"stone_blade" or int(blade_item.get("count", 0)) <= 0:
+	var part_id := StringName(part_item.get("id", &""))
+	if not wanted.has(part_id) or int(part_item.get("count", 0)) <= 0:
 		_refresh()
 		return {}
 
-	var blade_meta: Dictionary = blade_item.get("meta", {}) if blade_item.get("meta") is Dictionary else {}
-	var q := clampi(int(blade_meta.get("quality", 50)), 1, 100)
+	var part_meta: Dictionary = part_item.get("meta", {}) if part_item.get("meta") is Dictionary else {}
+	var q := clampi(int(part_meta.get("quality", 50)), 1, 100)
+	var result_id: StringName = wanted[part_id]
 
-	# 1. Забираем выбранное лезвие из его слота
+	# 1. Забираем выбранную отшлифованную часть из её слота
 	if source == "hotbar":
-		var rem := int(blade_item.get("count", 0)) - 1
+		var rem := int(part_item.get("count", 0)) - 1
 		if rem > 0:
-			_hotbar.call("set_item", slot_index, &"stone_blade", rem, blade_meta)
+			_hotbar.call("set_item", slot_index, part_id, rem, part_meta)
 		else:
 			_hotbar.call("clear_item", slot_index)
 	else:
-		var rem := int(blade_item.get("count", 0)) - 1
-		_inventory.call("set_grid_item", slot_index, &"stone_blade", rem, blade_meta)
+		var rem := int(part_item.get("count", 0)) - 1
+		_inventory.call("set_grid_item", slot_index, part_id, rem, part_meta)
 
-	# 2. Списываем 1 деревянную рукоять
+	# 2. Списываем 1 рукоять / палку
 	if not _consume_one_hilt():
-		# Откатываем лезвие обратно, если рукоять внезапно исчезла
 		if source == "hotbar":
-			_hotbar.call("set_item", slot_index, &"stone_blade", 1, blade_meta)
+			_hotbar.call("set_item", slot_index, part_id, 1, part_meta)
 		else:
-			_inventory.call("set_grid_item", slot_index, &"stone_blade", 1, blade_meta)
-		_set_status(Loc.t("assembly.no_hilt"), WARN)
+			_inventory.call("set_grid_item", slot_index, part_id, 1, part_meta)
+		_set_status(Loc.t("assembly.no_stick" if _mode == "tool" else "assembly.no_hilt"), WARN)
 		return {}
 
-	# 3. Выдаём готовый каменный меч с качеством лезвия!
-	var sword_meta := {"quality": q, "blade": "stone"}
-	var dmg := ItemDB.weapon_damage(&"stone_sword", sword_meta)
+	# 3. Выдаём готовый предмет с качеством и прочностью!
+	var out_meta := ItemDB.init_durability_meta(result_id, {"quality": q})
 	var equipped_to_weapon_slot := false
 
-	if _hotbar != null and _hotbar.has_method("get_weapon_item") and _hotbar.has_method("set_weapon_item"):
+	if _mode == "sword" and _hotbar != null and _hotbar.has_method("get_weapon_item") and _hotbar.has_method("set_weapon_item"):
 		var w_cur: Dictionary = _hotbar.call("get_weapon_item")
 		if StringName(w_cur.get("id", &"")) == &"" or int(w_cur.get("count", 0)) <= 0:
-			_hotbar.call("set_weapon_item", &"stone_sword", 1, sword_meta)
+			_hotbar.call("set_weapon_item", result_id, 1, out_meta)
 			equipped_to_weapon_slot = true
 
 	if not equipped_to_weapon_slot and _hotbar != null and _hotbar.has_method("add_item_leftover"):
-		var left := int(_hotbar.call("add_item_leftover", &"stone_sword", 1, sword_meta))
+		var left := int(_hotbar.call("add_item_leftover", result_id, 1, out_meta))
 		if left > 0 and _inventory != null and _inventory.has_method("add_item_to_grid"):
-			_inventory.call("add_item_to_grid", &"stone_sword", left, sword_meta)
+			_inventory.call("add_item_to_grid", result_id, left, out_meta)
 
 	if equipped_to_weapon_slot:
 		_set_status(Loc.t("assembly.assembled_equipped", {
-			"sword": ItemDB.display_name(&"stone_sword"),
+			"sword": ItemDB.display_name(result_id),
+			"quality": q,
+		}), GOOD)
+	elif _mode == "tool":
+		_set_status(Loc.t("assembly.assembled_tool_ok", {
+			"tool": ItemDB.display_name(result_id),
 			"quality": q,
 		}), GOOD)
 	else:
+		var dmg := ItemDB.weapon_damage(result_id, out_meta)
 		_set_status(Loc.t("assembly.assembled_ok", {
-			"sword": ItemDB.display_name(&"stone_sword"),
+			"sword": ItemDB.display_name(result_id),
 			"quality": q,
 			"damage": dmg,
 		}), GOOD)
 
 	_refresh()
 	return {
-		"id": &"stone_sword",
-		"meta": sword_meta,
-		"damage": dmg,
+		"id": result_id,
+		"meta": out_meta,
 		"equipped_weapon_slot": equipped_to_weapon_slot,
 	}
 
@@ -303,34 +333,34 @@ func _build() -> void:
 	icon_box.add_theme_stylebox_override("panel", _box(CARD_BG, SLOT_BORDER, 6, 1))
 	header.add_child(icon_box)
 
-	var icon_tex := TextureRect.new()
-	icon_tex.texture = ItemDB.icon(&"sword_hilt")
-	icon_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon_tex.offset_left = 4.0
-	icon_tex.offset_top = 4.0
-	icon_tex.offset_right = -4.0
-	icon_tex.offset_bottom = -4.0
-	icon_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_box.add_child(icon_tex)
+	_header_icon = TextureRect.new()
+	_header_icon.texture = ItemDB.icon(&"sword_hilt")
+	_header_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_header_icon.offset_left = 4.0
+	_header_icon.offset_top = 4.0
+	_header_icon.offset_right = -4.0
+	_header_icon.offset_bottom = -4.0
+	_header_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_header_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_header_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_box.add_child(_header_icon)
 
 	var title_box := VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 1)
 	header.add_child(title_box)
 
-	var title := Label.new()
-	title.text = Loc.t("assembly.title")
-	title.add_theme_font_size_override("font_size", 19)
-	title.add_theme_color_override("font_color", TEXT)
-	title_box.add_child(title)
+	_title_label = Label.new()
+	_title_label.text = Loc.t("assembly.title")
+	_title_label.add_theme_font_size_override("font_size", 19)
+	_title_label.add_theme_color_override("font_color", TEXT)
+	title_box.add_child(_title_label)
 
-	var sub := Label.new()
-	sub.text = Loc.t("assembly.subtitle")
-	sub.add_theme_font_size_override("font_size", 10)
-	sub.add_theme_color_override("font_color", MUTED)
-	title_box.add_child(sub)
+	_sub_label = Label.new()
+	_sub_label.text = Loc.t("assembly.subtitle")
+	_sub_label.add_theme_font_size_override("font_size", 10)
+	_sub_label.add_theme_color_override("font_color", MUTED)
+	title_box.add_child(_sub_label)
 
 	var close_top := Button.new()
 	close_top.text = "×"
@@ -362,12 +392,12 @@ func _build() -> void:
 	_status_label.add_theme_color_override("font_color", GOOD)
 	col.add_child(_status_label)
 
-	var hint := Label.new()
-	hint.text = Loc.t("assembly.hint")
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", MUTED)
-	col.add_child(hint)
+	_hint_label = Label.new()
+	_hint_label.text = Loc.t("assembly.hint")
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label.add_theme_font_size_override("font_size", 11)
+	_hint_label.add_theme_color_override("font_color", MUTED)
+	col.add_child(_hint_label)
 
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_END
@@ -388,13 +418,22 @@ func _refresh() -> void:
 		_list_box.remove_child(ch)
 		ch.queue_free()
 
+	if _header_icon != null:
+		_header_icon.texture = ItemDB.icon(_handle_item_id())
+	if _title_label != null:
+		_title_label.text = Loc.t("assembly.tool_title" if _mode == "tool" else "assembly.title")
+	if _sub_label != null:
+		_sub_label.text = Loc.t("assembly.tool_subtitle" if _mode == "tool" else "assembly.subtitle")
+	if _hint_label != null:
+		_hint_label.text = Loc.t("assembly.tool_hint" if _mode == "tool" else "assembly.hint")
+
 	var hilts := count_hilts()
 	if _hilt_label != null:
 		if hilts > 0:
-			_hilt_label.text = Loc.t("assembly.hilt_status", {"count": hilts})
+			_hilt_label.text = Loc.t("assembly.stick_status" if _mode == "tool" else "assembly.hilt_status", {"count": hilts})
 			_hilt_label.add_theme_color_override("font_color", TEXT)
 		else:
-			_hilt_label.text = Loc.t("assembly.no_hilt")
+			_hilt_label.text = Loc.t("assembly.no_stick" if _mode == "tool" else "assembly.no_hilt")
 			_hilt_label.add_theme_color_override("font_color", WARN)
 
 	var blades := list_available_blades()
@@ -408,7 +447,7 @@ func _refresh() -> void:
 		em.add_theme_constant_override("margin_bottom", 18)
 		empty_card.add_child(em)
 		var lbl := Label.new()
-		lbl.text = Loc.t("assembly.empty_blades")
+		lbl.text = Loc.t("assembly.empty_tools" if _mode == "tool" else "assembly.empty_blades")
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", MUTED)
@@ -421,11 +460,12 @@ func _refresh() -> void:
 
 
 func _make_blade_card(entry: Dictionary, has_hilt: bool) -> PanelContainer:
+	var part_id := StringName(entry.get("id", &"stone_blade"))
+	var result_id: StringName = _wanted_part_ids().get(part_id, &"stone_sword")
 	var q := int(entry.get("quality", 50))
 	var q_col := ItemDB.quality_color(q)
 	var g_name := ItemDB.quality_grade_name(q)
-	var sword_meta := {"quality": q, "blade": "stone"}
-	var dmg := ItemDB.weapon_damage(&"stone_sword", sword_meta)
+	var out_meta := ItemDB.init_durability_meta(result_id, {"quality": q})
 
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", _box(CARD_BG, q_col.darkened(0.35), 6, 1))
@@ -441,14 +481,13 @@ func _make_blade_card(entry: Dictionary, has_hilt: bool) -> PanelContainer:
 	row.add_theme_constant_override("separation", 12)
 	m.add_child(row)
 
-	# Превью собранного меча с реальными сколами этого качества
 	var icon_panel := Panel.new()
 	icon_panel.custom_minimum_size = Vector2(54.0, 54.0)
 	icon_panel.add_theme_stylebox_override("panel", _box(Color(0.09, 0.10, 0.13), q_col, 5, 1))
 	row.add_child(icon_panel)
 
 	var tex := TextureRect.new()
-	tex.texture = ItemDB.icon_for(&"stone_sword", sword_meta)
+	tex.texture = ItemDB.icon_for(result_id, out_meta)
 	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex.offset_left = 4.0
 	tex.offset_top = 4.0
@@ -467,7 +506,7 @@ func _make_blade_card(entry: Dictionary, has_hilt: bool) -> PanelContainer:
 
 	var title := Label.new()
 	title.text = Loc.t("assembly.blade_card_title", {
-		"item": ItemDB.display_name(&"stone_blade"),
+		"item": ItemDB.display_name(part_id),
 		"quality": q,
 	})
 	title.add_theme_font_size_override("font_size", 14)
@@ -475,16 +514,23 @@ func _make_blade_card(entry: Dictionary, has_hilt: bool) -> PanelContainer:
 	info.add_child(title)
 
 	var sub := Label.new()
-	sub.text = Loc.t("assembly.blade_card_sub", {
-		"grade": g_name,
-		"damage": dmg,
-	})
+	if _mode == "tool":
+		sub.text = Loc.t("assembly.tool_card_sub", {
+			"grade": g_name,
+			"cd": "%.2f" % ItemDB.tool_cooldown_for(result_id, out_meta),
+			"dur": int(out_meta.get("max_durability", 65)),
+		})
+	else:
+		sub.text = Loc.t("assembly.blade_card_sub", {
+			"grade": g_name,
+			"damage": ItemDB.weapon_damage(result_id, out_meta),
+		})
 	sub.add_theme_font_size_override("font_size", 11)
 	sub.add_theme_color_override("font_color", TEXT)
 	info.add_child(sub)
 
 	var btn := Button.new()
-	btn.text = Loc.t("assembly.insert_btn")
+	btn.text = Loc.t("assembly.assemble_tool_btn" if _mode == "tool" else "assembly.insert_btn")
 	btn.custom_minimum_size = Vector2(132.0, 36.0)
 	btn.add_theme_font_size_override("font_size", 12)
 	btn.disabled = not has_hilt

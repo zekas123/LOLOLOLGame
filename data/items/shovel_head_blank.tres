@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/shovel_head_blank.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"shovel_head_blank"
+display_name = "Заготовка каменной лопаты"
+description = "Грубый каменный штык лопаты. Отшлифуй на станке, чтобы получить качество 1–100."
+icon = ExtResource("1_icon")
+max_stack = 99

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/shovel_head.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"shovel_head"
+display_name = "Штык каменной лопаты"
+description = "Отшлифованный штык лопаты. Нажми ПКМ по палке, чтобы собрать лопату с этим качеством."
+icon = ExtResource("1_icon")
+max_stack = 1

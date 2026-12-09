@@ -36,6 +36,8 @@ enum Kind {
 @export var tool_chops_trees: bool = false
 @export_range(1, 32, 1) var tool_power: int = 1
 @export_range(0.05, 5.0, 0.05) var tool_cooldown: float = 0.45
+## Радиус копки на мелкой сетке (detail >= 2): 0.65 = 1 блок (копьё), 1.0 = 2–6 блоков (камень), 1.3 = медь.
+@export_range(0.4, 3.0, 0.05) var tool_dig_radius: float = 1.0
 
 @export_group("Устанавливаемый объект")
 ## Исходная 3D-модель. Плагин использует её для сборки сцены постройки.
@@ -49,6 +51,10 @@ enum Kind {
 
 @export_group("Оружие")
 @export_range(1, 500, 1) var base_damage: int = 12
+
+@export_group("Прочность")
+## Базовая прочность инструмента/оружия (0 = не ломается). Масштабируется от качества (1..100).
+@export_range(0, 2000, 1) var max_durability: int = 0
 
 @export_group("Скрипт предмета")
 ## Необязательный обработчик: наследуй от res://data/items/item_behavior.gd.
@@ -86,6 +92,7 @@ func to_legacy_dict() -> Dictionary:
 				"chops_trees": tool_chops_trees,
 				"power": tool_power,
 				"cooldown": tool_cooldown,
+				"dig_radius": tool_dig_radius,
 			}
 		Kind.PLACEABLE:
 			data["scene"] = placeable_scene

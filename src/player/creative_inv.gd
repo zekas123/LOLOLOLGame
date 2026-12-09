@@ -50,7 +50,8 @@ func _activate() -> void:
 	for item_id in ids:
 		var stack := ItemDB.max_stack(item_id)
 		var amount := 99 if stack > 1 else 1
-		hotbar.add_item(item_id, amount)
+		var meta := ItemDB.init_durability_meta(item_id)
+		hotbar.add_item(item_id, amount, meta)
 
 func _deactivate() -> void:
 	# Возвращаем хотбар.

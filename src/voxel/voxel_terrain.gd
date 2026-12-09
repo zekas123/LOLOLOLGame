@@ -1279,7 +1279,7 @@ func _voxel_tint(x: int, y: int, z: int) -> float:
 ## Ломает воксели вокруг точки попадания.
 ## allowed_types — какие типы вокселей разрешено убирать (пустой массив = любые).
 ## Возвращает словарь {тип вокселя: количество} — что именно выпало.
-func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = []) -> Dictionary:
+func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = [], custom_radius: float = -1.0) -> Dictionary:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
 	# Сдвигаемся внутрь блока, в который попал луч.
@@ -1287,7 +1287,7 @@ func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = 
 
 	var dirty := {}
 	var loot := {}
-	var r := dig_radius_voxels
+	var r := dig_radius_voxels if custom_radius <= 0.0 else (custom_radius if _k >= 2 else custom_radius * float(_k))
 	var r2 := r * r
 	var reach := int(ceil(r))
 	for dy in range(-reach, reach + 1):
