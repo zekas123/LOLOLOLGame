@@ -35,8 +35,8 @@ const WORLDS := [
 		"resettable": true,
 		"procedural_trees": false,
 		"tree_count": 0,
-		"procedural_rocks": true,
-		"rock_count": 55,
+		"procedural_rocks": false,
+		"rock_count": 0,
 		"mobs": [
 			{"id": &"copper_slime", "count": 10},
 			{"id": &"goleling", "count": 5},

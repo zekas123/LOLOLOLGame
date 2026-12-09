@@ -1323,17 +1323,20 @@ func _start_combat_attack(attack_name: String, side: float) -> void:
 	_combat_state = "attack"
 	_swing_hit_targets.clear()
 	match attack_name:
-		"combat_hold_atk":
-			_swing_damage_mult = 1.55
-			_swing_reach = 310.0
 		"combat_jump_atk":
-			_swing_damage_mult = 1.35
-			_swing_reach = 300.0
-		"combat_slash_w", "combat_slash_d":
-			_swing_damage_mult = 1.15
+			_swing_damage_mult = 1.80 # Самый сложный удар (прыжок с разбега)
+			_swing_reach = 310.0
+		"combat_hold_atk":
+			_swing_damage_mult = 1.50 # Силовой выпад с удержанием ЛКМ
+			_swing_reach = 305.0
+		"combat_slash_d":
+			_swing_damage_mult = 1.30 # Удар с разворотом/уходом (A/D + ЛКМ)
+			_swing_reach = 280.0
+		"combat_slash_w":
+			_swing_damage_mult = 1.20 # Шаг-выпад вперёд (W + ЛКМ)
 			_swing_reach = 275.0
 		_:
-			_swing_damage_mult = 1.0
+			_swing_damage_mult = 1.00 # Стандартный удар
 			_swing_reach = 255.0
 	anim.speed_scale = 1.0
 	anim.play(attack_name, 0.08, COMBAT_ATTACK_SPEED)

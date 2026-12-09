@@ -89,8 +89,7 @@ func _snap_player_to_surface() -> void:
 	for y in range(int(terrain.world_height) - 1, -1, -1):
 		if terrain.is_solid_world(Vector3(x, (y + 0.5) * vs, z)):
 			var surface_y := float(y + 1) * vs
-			if player.global_position.y < surface_y + 140.0:
-				player.global_position.y = surface_y + 220.0
+			player.global_position.y = surface_y + 220.0
 			return
 
 
