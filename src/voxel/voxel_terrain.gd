@@ -336,7 +336,8 @@ func _apply_detail() -> void:
 	bedrock_layers = int(_auth["bedrock_layers"]) * _k
 	border_inset_cells = int(_auth["border_inset_cells"]) * _k
 	mountain_height_cells = float(_auth["mountain_height_cells"]) * k
-	dig_radius_voxels = float(_auth["dig_radius_voxels"]) * k
+	# Мелкое точечное копание (не масштабируем радиус на k, чтобы не вырывать огромные ямы).
+	dig_radius_voxels = 1.0 if _k >= 2 else float(_auth["dig_radius_voxels"])
 	placement_flat_tolerance = _k - 1
 
 
