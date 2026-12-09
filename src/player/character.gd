@@ -9,7 +9,7 @@ const TURN_SMOOTH_WALK := 12.0   # Плавность дуги поворота 
 const TURN_SMOOTH_RUN := 8.5     # При беге радиус разворота шире (инерция)
 const ACCELERATION := 2500.0     # Разгон
 const FRICTION := 3000.0         # Торможение по инерции
-const STEP_HEIGHT := 120.0       # Максимальная высота авто-шага (ступенька / склон)
+const STEP_HEIGHT := 165.0       # Максимальная высота авто-шага (ступенька / склон)
 const STEP_SLIDE_ITERATIONS := 4  # Итерации скольжения при проверке шага
 const STEP_CAMERA_DECAY := 20.0   # Скорость сглаживания камеры после шага
 
@@ -200,6 +200,7 @@ var _fp_equip_offset := 0.0
 func _ready() -> void:
 	# Группа, по которой чат и другие системы находят игрока.
 	add_to_group(&"player")
+	floor_max_angle = deg_to_rad(58.0)
 	_spawn_safe_pos = global_position
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	interaction_ray.target_position = Vector3(0, 0, -RAY_LENGTH)
