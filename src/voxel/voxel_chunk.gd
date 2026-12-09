@@ -49,8 +49,8 @@ func apply_data(data: Dictionary) -> void:
 	else:
 		collision_shape.shape = null
 
-func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = []) -> Dictionary:
-	return terrain.dig_at(world_point, world_normal, allowed_types)
+func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = [], custom_radius: float = -1.0) -> Dictionary:
+	return terrain.dig_at(world_point, world_normal, allowed_types, custom_radius)
 
 func get_voxel_type_at(world_point: Vector3, world_normal: Vector3) -> int:
 	return terrain.get_voxel_type_at(world_point, world_normal)

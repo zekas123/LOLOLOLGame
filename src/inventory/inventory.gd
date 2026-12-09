@@ -11,7 +11,7 @@ extends CanvasLayer
 const SLOT_SIZE := 86.0
 const SLOT_GAP := 10
 const GRID_COLUMNS := 6
-const GRID_ROWS := 6
+const GRID_ROWS := 8
 # Блок «СНАРЯЖЕНИЕ» он же хотбар: 5 слотов, как в HUD справа.
 const HOTBAR_SLOTS := 5
 const HOTBAR_SLOT_SIZE := 52.0

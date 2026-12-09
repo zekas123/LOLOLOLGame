@@ -1,33 +1,30 @@
 extends Node
 
 ## Креатив-инвентарь (GM-режим, клавиша K или /gm).
-## Делает ресурсы/блоки/прочность бесконечными, убирает заготовки и раскладывает
-## предметы по структурированным рядам (6x6): инструменты/оружие, станции, блоки, руды, слитки.
+## Делает инвентарь бесконечным: все предметы (включая заготовки/детали)
+## лежат в единой структурированной сетке 6x8 инвентаря (по категориям в рядах),
+## не тратятся при взятии/постановке и не теряют прочность.
 ## Повторное нажатие K возвращает исходный инвентарь игрока.
 
 const ItemDB := preload("res://src/core/item_db.gd")
 
-const EXCLUDED_IDS: Array[StringName] = [
-	&"axe_head", &"axe_head_blank",
-	&"pickaxe_head", &"pickaxe_head_blank",
-	&"shovel_head", &"shovel_head_blank",
-	&"stone_blade", &"stone_blade_blank",
-	&"sword_hilt",
-]
-
-# Структурированная раскладка сетки 6x6 (по 6 слотов в ряд).
+# Единая структурированная раскладка сетки 6x8 (по 6 слотов в ряд).
 const GM_GRID_LAYOUT: Array[StringName] = [
 	# Ряд 1 (0..5): Инструменты и оружие
 	&"pickaxe", &"axe", &"shovel", &"stone_spear", &"stone_sword", &"",
-	# Ряд 2 (6..11): Станции и постройки
+	# Ряд 2 (6..11): Заготовки и головки инструментов
+	&"pickaxe_head_blank", &"pickaxe_head", &"axe_head_blank", &"axe_head", &"shovel_head_blank", &"shovel_head",
+	# Ряд 3 (12..17): Части меча
+	&"sword_hilt", &"stone_blade_blank", &"stone_blade", &"", &"", &"",
+	# Ряд 4 (18..23): Станции и постройки
 	&"workbench", &"sawmill", &"grindstone", &"furnace", &"chest", &"",
-	# Ряд 3 (12..17): Природные блоки и древесина
+	# Ряд 5 (24..29): Природные блоки и древесина
 	&"earth", &"stone", &"wood", &"log", &"boards", &"stick",
-	# Ряд 4 (18..23): Руды
+	# Ряд 6 (30..35): Руды
 	&"coal", &"copper", &"iron", &"silver", &"gold", &"diamond",
-	# Ряд 5 (24..29): Самоцветы, базовые слитки и прочее
+	# Ряд 7 (36..41): Самоцветы, базовые слитки и камушек
 	&"ruby", &"emerald", &"copper_ingot", &"iron_ingot", &"pebble", &"",
-	# Ряд 6 (30..35): Медные слитки Т1–Т5
+	# Ряд 8 (42..47): Медные слитки Т1–Т5
 	&"copper_tier1", &"copper_tier2", &"copper_tier3", &"copper_tier4", &"copper_tier5", &"",
 ]
 
@@ -59,7 +56,7 @@ func toggle() -> void:
 
 func _make_gm_meta(item_id: StringName) -> Dictionary:
 	var meta := {}
-	if item_id == &"stone_sword" or item_id in [&"pickaxe", &"axe", &"shovel"]:
+	if item_id in [&"stone_sword", &"pickaxe", &"axe", &"shovel", &"stone_blade", &"pickaxe_head", &"axe_head", &"shovel_head"]:
 		meta["quality"] = 100
 	return ItemDB.init_durability_meta(item_id, meta)
 
@@ -72,20 +69,13 @@ func _activate() -> void:
 	if inventory != null and inventory.has_method("get_save_data"):
 		_saved_grid = inventory.get_save_data()
 
-	# Быстрый набор на хотбар + меч в слот [F].
-	var quick_bar: Array[StringName] = [&"pickaxe", &"axe", &"shovel", &"stone_spear", &"workbench"]
+	# Очищаем хотбар, чтобы игрок сам брал нужные предметы из единого GM-инвентаря.
 	for i in 5:
-		var qid := quick_bar[i]
-		if ItemDB.has(qid):
-			var stack := ItemDB.max_stack(qid)
-			var amt := 99 if stack > 1 else 1
-			hotbar.set_item(i, qid, amt, _make_gm_meta(qid))
-		else:
-			hotbar.clear_item(i)
-	if hotbar.has_method("set_weapon_item") and ItemDB.has(&"stone_sword"):
-		hotbar.set_weapon_item(&"stone_sword", 1, _make_gm_meta(&"stone_sword"))
+		hotbar.clear_item(i)
+	if hotbar.has_method("clear_weapon_item"):
+		hotbar.clear_weapon_item()
 
-	# Структурированная сетка инвентаря (без заготовок).
+	# Структурированная единая сетка инвентаря со всеми предметами и заготовками.
 	if inventory != null and inventory.has_method("get_grid_size"):
 		var size: int = int(inventory.get_grid_size())
 		var placed := {}
@@ -93,7 +83,7 @@ func _activate() -> void:
 			inventory.set_grid_item(i, &"", 0)
 		for i in mini(size, GM_GRID_LAYOUT.size()):
 			var id := GM_GRID_LAYOUT[i]
-			if id == &"" or not ItemDB.has(id) or id in EXCLUDED_IDS:
+			if id == &"" or not ItemDB.has(id):
 				continue
 			var stack := ItemDB.max_stack(id)
 			var amt := 99 if stack > 1 else 1
@@ -101,7 +91,7 @@ func _activate() -> void:
 			placed[id] = true
 		# Любые новые предметы, не указанные в таблице, докладываем в оставшиеся пустые слоты.
 		for id in ItemDB.all_ids():
-			if id in EXCLUDED_IDS or placed.has(id):
+			if placed.has(id):
 				continue
 			var empty_idx := -1
 			for i in size:
