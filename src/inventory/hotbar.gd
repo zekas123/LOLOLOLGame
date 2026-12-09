@@ -482,12 +482,61 @@ func _build_hud() -> void:
 
 	_update_world_button_text()
 
+	# Полоска HP игрока (под кнопкой миров)
+	var hp_bg := PanelContainer.new()
+	hp_bg.name = "HPPanel"
+	hp_bg.position = Vector2(20.0, 62.0)
+	hp_bg.size = Vector2(180.0, 22.0)
+	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hp_style := StyleBoxFlat.new()
+	hp_style.bg_color = Color(0.08, 0.085, 0.11, 0.92)
+	hp_style.border_color = Color(0.24, 0.25, 0.32, 1.0)
+	hp_style.set_border_width_all(1)
+	hp_style.set_corner_radius_all(4)
+	hp_bg.add_theme_stylebox_override("panel", hp_style)
+	_hud_root.add_child(hp_bg)
+
+	_hp_bar = ProgressBar.new()
+	_hp_bar.name = "HPBar"
+	_hp_bar.max_value = 100.0
+	_hp_bar.value = 100.0
+	_hp_bar.show_percentage = false
+	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill_s := StyleBoxFlat.new()
+	fill_s.bg_color = Color(0.78, 0.22, 0.22, 0.95)
+	fill_s.set_corner_radius_all(3)
+	_hp_bar.add_theme_stylebox_override("fill", fill_s)
+	var bg_s := StyleBoxFlat.new()
+	bg_s.bg_color = Color(0.12, 0.06, 0.07, 0.9)
+	bg_s.set_corner_radius_all(3)
+	_hp_bar.add_theme_stylebox_override("background", bg_s)
+	hp_bg.add_child(_hp_bar)
+
+	_hp_label = Label.new()
+	_hp_label.text = "HP 100 / 100"
+	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_label.add_theme_font_size_override("font_size", 11)
+	_hp_label.add_theme_color_override("font_color", Color(0.96, 0.96, 0.98))
+	_hp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_bg.add_child(_hp_label)
+
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(_layout)
 	_layout.call_deferred()
 
 var _world_button: Button
+var _hp_bar: ProgressBar = null
+var _hp_label: Label = null
+
+
+func set_hp_display(cur_hp: int, max_hp: int) -> void:
+	if _hp_bar != null:
+		_hp_bar.max_value = float(maxi(1, max_hp))
+		_hp_bar.value = float(clampi(cur_hp, 0, max_hp))
+	if _hp_label != null:
+		_hp_label.text = "HP %d / %d" % [maxi(0, cur_hp), maxi(1, max_hp)]
 
 ## Открывает планшет выбора и сброса миров (WorldsUI).
 func _on_world_switch_pressed() -> void:

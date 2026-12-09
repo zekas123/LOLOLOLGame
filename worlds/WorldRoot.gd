@@ -2,6 +2,7 @@ extends Node3D
 
 const Loc := preload("res://src/core/loc.gd")
 const WorldDB := preload("res://src/core/world_db.gd")
+const MobFactory := preload("res://src/mobs/mob_factory.gd")
 const TREE_SCENE := preload("res://assets/world/tree/mdvl_farm_apple_tree_01.glb")
 const TREE_BODY_SCRIPT := preload("res://src/world/static_body_3d.gd")
 const TREE_SNAP_SCRIPT := preload("res://src/world/tree_snap.gd")
@@ -59,6 +60,11 @@ func _find_node(node: Node, target_name: String) -> Node:
 func _on_build_done() -> void:
 	if bool(_world_def.get("procedural_trees", false)):
 		_spawn_procedural_trees(int(_world_def.get("tree_count", 80)))
+	if bool(_world_def.get("procedural_rocks", false)):
+		_spawn_procedural_rocks(int(_world_def.get("rock_count", 45)))
+	var mob_list: Array = _world_def.get("mobs", [])
+	if not mob_list.is_empty():
+		_spawn_world_mobs(mob_list)
 	_snap_player_to_surface()
 
 	# Восстанавливаем инвентарь после смены мира.
@@ -167,3 +173,131 @@ func _find_surface_y(x: float, z: float) -> float:
 		if terrain.is_solid_world(Vector3(x, (y + 0.5) * vs, z)):
 			return float(y + 1) * vs
 	return -1.0
+
+
+## Процедурные low-poly скалы и валуны для Медной шахты (чтобы не выглядела пустой плоскостью).
+func _spawn_procedural_rocks(count: int) -> void:
+	if terrain == null or count <= 0:
+		return
+	var old := get_node_or_null("ProceduralRocks")
+	if old != null:
+		remove_child(old)
+		old.queue_free()
+
+	var container := Node3D.new()
+	container.name = "ProceduralRocks"
+	add_child(container)
+
+	var vs := float(terrain.voxel_size)
+	var inset := float(int(terrain.border_inset_cells) + 6) * vs
+	var half_x := float(terrain.world_size_x) * 0.5 * vs - inset
+	var half_z := float(terrain.world_size_z) * 0.5 * vs - inset
+	if half_x <= 200.0 or half_z <= 200.0:
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(terrain.noise_seed) ^ 0x27D4EB2D
+
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color(0.41, 0.42, 0.45)
+	stone_mat.roughness = 0.94
+
+	var copper_mat := StandardMaterial3D.new()
+	copper_mat.albedo_color = Color(0.84, 0.44, 0.22)
+	copper_mat.roughness = 0.72
+	copper_mat.metallic = 0.25
+
+	var rock_mesh := BoxMesh.new()
+	rock_mesh.size = Vector3(1.0, 1.0, 1.0)
+
+	var placed: Array[Vector2] = []
+	var attempts := count * 6
+	while placed.size() < count and attempts > 0:
+		attempts -= 1
+		var x := rng.randf_range(-half_x, half_x)
+		var z := rng.randf_range(-half_z, half_z)
+		var p2 := Vector2(x, z)
+		if p2.length() < 480.0:
+			continue
+		var too_close := false
+		for prev in placed:
+			if p2.distance_to(prev) < 680.0:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var sy := _find_surface_y(x, z)
+		if sy < 0.0:
+			continue
+		placed.append(p2)
+
+		var cluster := StaticBody3D.new()
+		cluster.position = Vector3(x, sy, z)
+		cluster.rotation.y = rng.randf_range(0.0, TAU)
+		container.add_child(cluster)
+
+		# 2–4 угловатые глыбы в кластере
+		var pieces := rng.randi_range(2, 4)
+		for p_idx in pieces:
+			var w := rng.randf_range(140.0, 320.0) if p_idx == 0 else rng.randf_range(80.0, 190.0)
+			var h := rng.randf_range(160.0, 420.0) if p_idx == 0 else rng.randf_range(80.0, 220.0)
+			var d := rng.randf_range(140.0, 300.0) if p_idx == 0 else rng.randf_range(80.0, 180.0)
+			var off := Vector3.ZERO if p_idx == 0 else Vector3(rng.randf_range(-160.0, 160.0), 0.0, rng.randf_range(-160.0, 160.0))
+
+			var mi := MeshInstance3D.new()
+			mi.mesh = rock_mesh
+			mi.scale = Vector3(w, h, d)
+			mi.position = off + Vector3(0.0, h * 0.42, 0.0)
+			mi.rotation = Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(0.0, TAU), rng.randf_range(-0.18, 0.18))
+			mi.material_override = copper_mat if (p_idx > 0 and rng.randf() < 0.35) else stone_mat
+			cluster.add_child(mi)
+
+			var col := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(w, h, d)
+			col.shape = box
+			col.position = mi.position
+			col.rotation = mi.rotation
+			cluster.add_child(col)
+
+
+## Спавнит мобов мира на безопасном расстоянии от точки появления игрока.
+func _spawn_world_mobs(mob_list: Array) -> void:
+	if terrain == null:
+		return
+	var old := get_node_or_null("WorldMobs")
+	if old != null:
+		remove_child(old)
+		old.queue_free()
+
+	var container := Node3D.new()
+	container.name = "WorldMobs"
+	add_child(container)
+
+	var vs := float(terrain.voxel_size)
+	var inset := float(int(terrain.border_inset_cells) + 6) * vs
+	var half_x := float(terrain.world_size_x) * 0.5 * vs - inset
+	var half_z := float(terrain.world_size_z) * 0.5 * vs - inset
+	if half_x <= 300.0 or half_z <= 300.0:
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(terrain.noise_seed) ^ 0x9E3779B9
+
+	for spec in mob_list:
+		var mid := StringName(spec.get("id", &""))
+		var cnt := int(spec.get("count", 0))
+		for _i in cnt:
+			for _try in 12:
+				var x := rng.randf_range(-half_x, half_x)
+				var z := rng.randf_range(-half_z, half_z)
+				if Vector2(x, z).length() < 650.0:
+					continue
+				var sy := _find_surface_y(x, z)
+				if sy < 0.0:
+					continue
+				var mob := MobFactory.spawn(mid)
+				if mob != null:
+					mob.position = Vector3(x, sy + 20.0, z)
+					container.add_child(mob)
+				break

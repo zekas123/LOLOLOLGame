@@ -186,11 +186,21 @@ var _combat_state := ""
 var _draw_token := 0
 var _air_time := 0.0
 var _is_moving_anim := false
+var _swing_hit_targets: Array[Node] = []
+var _swing_damage_mult := 1.0
+var _swing_reach := 260.0
+
+const MAX_HP := 100
+var hp: int = MAX_HP
+var _regen_delay := 0.0
+var _regen_accum := 0.0
+var _spawn_safe_pos := Vector3.ZERO
 var _fp_equip_offset := 0.0
 
 func _ready() -> void:
 	# Группа, по которой чат и другие системы находят игрока.
 	add_to_group(&"player")
+	_spawn_safe_pos = global_position
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	interaction_ray.target_position = Vector3(0, 0, -RAY_LENGTH)
 	_hand_rng.randomize()
@@ -268,6 +278,19 @@ func _physics_process(delta: float) -> void:
 		if _lmb_hold_t >= COMBAT_HOLD_TIME:
 			_lmb_down = false
 			_start_combat_attack("combat_hold_atk", 0.0)
+	if combat_mode and _sword_in_hand and is_attacking:
+		_process_sword_hit_window()
+	if hp < MAX_HP:
+		if _regen_delay > 0.0:
+			_regen_delay -= delta
+		else:
+			_regen_accum += 4.0 * delta
+			if _regen_accum >= 1.0:
+				var heal := int(_regen_accum)
+				_regen_accum -= float(heal)
+				hp = mini(MAX_HP, hp + heal)
+				if hotbar != null and hotbar.has_method("set_hp_display"):
+					hotbar.call("set_hp_display", hp, MAX_HP)
 	if is_attacking or chat_open:
 		if _lunge_time_left > 0.0 and not chat_open:
 			var k := _lunge_time_left / maxf(_lunge_total, 0.01)
@@ -1298,8 +1321,78 @@ func _start_combat_attack(attack_name: String, side: float) -> void:
 
 	is_attacking = true
 	_combat_state = "attack"
+	_swing_hit_targets.clear()
+	match attack_name:
+		"combat_hold_atk":
+			_swing_damage_mult = 1.55
+			_swing_reach = 310.0
+		"combat_jump_atk":
+			_swing_damage_mult = 1.35
+			_swing_reach = 300.0
+		"combat_slash_w", "combat_slash_d":
+			_swing_damage_mult = 1.15
+			_swing_reach = 275.0
+		_:
+			_swing_damage_mult = 1.0
+			_swing_reach = 255.0
 	anim.speed_scale = 1.0
 	anim.play(attack_name, 0.08, COMBAT_ATTACK_SPEED)
+
+
+func _process_sword_hit_window() -> void:
+	if anim == null or anim.current_animation == "combat_draw":
+		return
+	var len := maxf(0.01, anim.current_animation_length)
+	var t := anim.current_animation_position / len
+	if t < 0.22 or t > 0.72:
+		return
+	if hotbar == null or not hotbar.has_method("get_weapon_item"):
+		return
+	var w: Dictionary = hotbar.call("get_weapon_item")
+	var wid := StringName(w.get("id", &""))
+	if wid == &"":
+		return
+	var wmeta: Dictionary = w.get("meta", {}) if w.get("meta") is Dictionary else {}
+	var dmg := maxi(1, int(round(float(ItemDB.weapon_damage(wid, wmeta)) * _swing_damage_mult)))
+	var facing := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y)).normalized()
+
+	for node in get_tree().get_nodes_in_group(&"mobs"):
+		if not (node is Node3D) or node in _swing_hit_targets:
+			continue
+		var mob := node as Node3D
+		var delta_pos := mob.global_position - global_position
+		if absf(delta_pos.y) > 210.0:
+			continue
+		var flat := Vector3(delta_pos.x, 0.0, delta_pos.z)
+		var dist := flat.length()
+		if dist > _swing_reach:
+			continue
+		if dist > 110.0 and flat.normalized().dot(facing) < -0.15:
+			continue
+		_swing_hit_targets.append(mob)
+		if mob.has_method("take_damage"):
+			var kb := flat.normalized() if dist > 1.0 else facing
+			mob.call("take_damage", dmg, kb)
+
+
+func take_damage(amount: int, knockback_dir: Vector3 = Vector3.ZERO) -> void:
+	hp = maxi(0, hp - maxi(1, amount))
+	_regen_delay = 4.5
+	_regen_accum = 0.0
+	if hotbar != null and hotbar.has_method("set_hp_display"):
+		hotbar.call("set_hp_display", hp, MAX_HP)
+	if knockback_dir.length_squared() > 0.001:
+		var dir := knockback_dir
+		dir.y = 0.0
+		dir = dir.normalized()
+		velocity.x += dir.x * 320.0
+		velocity.z += dir.z * 320.0
+	if hp <= 0:
+		hp = MAX_HP
+		if hotbar != null and hotbar.has_method("set_hp_display"):
+			hotbar.call("set_hp_display", hp, MAX_HP)
+		global_position = _spawn_safe_pos
+		velocity = Vector3.ZERO
 
 
 func _update_combat_animation(running: bool) -> void:
