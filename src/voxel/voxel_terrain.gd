@@ -1282,8 +1282,9 @@ func _voxel_tint(x: int, y: int, z: int) -> float:
 func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = [], custom_radius: float = -1.0) -> Dictionary:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
-	# Сдвигаемся внутрь блока, в который попал луч.
-	var center := _to_voxel(local_point - local_normal * voxel_size * 0.5)
+	var center := _find_hit_voxel(local_point, local_normal)
+	if not _in_bounds(center):
+		return {}
 
 	var dirty := {}
 	var loot := {}
@@ -1325,10 +1326,41 @@ func _normalize_loot(loot: Dictionary) -> Dictionary:
 func get_voxel_type_at(world_point: Vector3, world_normal: Vector3) -> int:
 	var local_point := to_local(world_point)
 	var local_normal := (global_transform.basis.inverse() * world_normal).normalized()
-	var v := _to_voxel(local_point - local_normal * voxel_size * 0.5)
+	var v := _find_hit_voxel(local_point, local_normal)
 	if not _in_bounds(v):
 		return AIR
 	return _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)]
+
+
+## Находит ближайший не-AIR воксель под лучом на сглаженной поверхности Surface Nets.
+func _find_hit_voxel(local_point: Vector3, local_normal: Vector3) -> Vector3i:
+	var probe := local_point - local_normal * voxel_size * 0.5
+	var v := _to_voxel(probe)
+	if _in_bounds(v) and _voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)] != AIR:
+		return v
+	var v_deep := _to_voxel(local_point - local_normal * voxel_size * 1.1)
+	if _in_bounds(v_deep) and _voxels[(v_deep.x + 1) + _stride_y * (v_deep.y + 1) + _stride_z * (v_deep.z + 1)] != AIR:
+		return v_deep
+	var best := v
+	var best_d2 := INF
+	for dy in range(-1, 2):
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				var c := v + Vector3i(dx, dy, dz)
+				if not _in_bounds(c):
+					continue
+				if _voxels[(c.x + 1) + _stride_y * (c.y + 1) + _stride_z * (c.z + 1)] == AIR:
+					continue
+				var c_local := Vector3(
+					(float(c.x) + 0.5 - float(world_size_x) * 0.5) * voxel_size,
+					(float(c.y) + 0.5) * voxel_size,
+					(float(c.z) + 0.5 - float(world_size_z) * 0.5) * voxel_size
+				)
+				var d2 := c_local.distance_squared_to(probe)
+				if d2 < best_d2:
+					best_d2 = d2
+					best = c
+	return best
 
 ## Ставит блок заданного типа к внешней стороне грани, в которую попал луч.
 func place_at(world_point: Vector3, world_normal: Vector3, block_type: int = GRASS) -> bool:

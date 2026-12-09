@@ -472,7 +472,8 @@ func _input(event: InputEvent) -> void:
 					_drag_index = grid_index
 					_drag_item = item.duplicate(true)
 					_drag_offset = mb.position - _slots[grid_index].get_screen_position()
-					_clear_grid_slot(grid_index)
+					if not _is_creative_active():
+						_clear_grid_slot(grid_index)
 					var m: Dictionary = item.get("meta", {}) if item.get("meta") is Dictionary else {}
 					_drag_icon.texture = ItemDB.icon_for(item.get("id", &""), m)
 					_drag_icon.custom_minimum_size = Vector2(36.0, 36.0)
@@ -549,7 +550,11 @@ func _input(event: InputEvent) -> void:
 				_handle_weapon_drop(mb.position, grid_target, hb_any)
 			elif _drag_source == "inventory":
 				var hb_idx := hotbar_target if hotbar_target >= 0 else hud_hotbar_target
-				if hb_idx >= 0:
+				if _is_creative_active():
+					if hb_idx >= 0:
+						_hotbar.set_item(hb_idx, drag_id, drag_count, drag_meta)
+					_refresh_grid_slot(_drag_index)
+				elif hb_idx >= 0:
 					var target: Dictionary = _hotbar.get_item(hb_idx)
 					var merge := _try_merge_items(_drag_item, target)
 					if not merge.is_empty():
@@ -1365,6 +1370,14 @@ func _is_over_weapon_slot(pos: Vector2) -> bool:
 	if _weapon_slot_ui == null:
 		return false
 	return Rect2(_weapon_slot_ui.get_screen_position(), _weapon_slot_ui.size).has_point(pos)
+
+
+func _is_creative_active() -> bool:
+	var p := get_parent()
+	if p == null:
+		return false
+	var ci := p.get_node_or_null("CreativeInventory")
+	return ci != null and ci.has_method("is_active") and ci.is_active()
 
 
 ## Возвращает перетаскиваемый предмет на исходный слот.

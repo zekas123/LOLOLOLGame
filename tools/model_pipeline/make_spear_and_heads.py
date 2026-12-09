@@ -39,17 +39,42 @@ def build_stone_spear(out_glb):
         if o != spear:
             bpy.data.objects.remove(o, do_unlink=True)
 
-    # Original Spear: Steel tip is at Y = -0.08 (negative Y!).
-    # Rotate -90 deg around X so tip (-Y) -> +Z (Godot +Y), and shift grip center so ~1.55m total.
+    # Apply world matrix & uniform scale first, then align longest axis strictly along +Z with grip at (0,0,0).
     scale_f = 0.165
-    xf = (
-        Matrix.Translation((0.0, 0.0, 0.25))
-        @ Matrix.Scale(scale_f, 4)
-        @ Matrix.Rotation(math.radians(-90.0), 4, "X")
-        @ spear.matrix_world
-    )
+    xf = Matrix.Scale(scale_f, 4) @ spear.matrix_world
     spear.matrix_world = Matrix.Identity(4)
     spear.data.transform(xf)
+
+    pts = [v.co.copy() for v in spear.data.vertices]
+    spans = [
+        max(p.x for p in pts) - min(p.x for p in pts),
+        max(p.y for p in pts) - min(p.y for p in pts),
+        max(p.z for p in pts) - min(p.z for p in pts),
+    ]
+    long_ax = max(range(3), key=lambda i: spans[i])
+    if long_ax == 0:
+        spear.data.transform(Matrix.Rotation(math.radians(-90.0), 4, "Y"))
+    elif long_ax == 1:
+        spear.data.transform(Matrix.Rotation(math.radians(90.0), 4, "X"))
+
+    # Ensure the wider spearhead tip is at +Z (compare radial spread near max_z vs min_z).
+    pts = [v.co.copy() for v in spear.data.vertices]
+    min_z = min(p.z for p in pts)
+    max_z = max(p.z for p in pts)
+    span_z = max_z - min_z
+    lo_r = max((math.hypot(p.x, p.y) for p in pts if p.z < min_z + 0.25 * span_z), default=0.0)
+    hi_r = max((math.hypot(p.x, p.y) for p in pts if p.z > max_z - 0.25 * span_z), default=0.0)
+    if lo_r > hi_r:
+        spear.data.transform(Matrix.Rotation(math.radians(180.0), 4, "X"))
+
+    # Center X/Y on (0,0) and place grip (0,0,0) ~34% from butt end so spear extends forward (+Z).
+    pts = [v.co.copy() for v in spear.data.vertices]
+    cx = 0.5 * (min(p.x for p in pts) + max(p.x for p in pts))
+    cy = 0.5 * (min(p.y for p in pts) + max(p.y for p in pts))
+    min_z = min(p.z for p in pts)
+    max_z = max(p.z for p in pts)
+    grip_z = min_z + 0.34 * (max_z - min_z)
+    spear.data.transform(Matrix.Translation((-cx, -cy, -grip_z)))
 
     mat_dark = make_mat("SpearDarkWood", (0.34, 0.20, 0.11, 1.0), roughness=0.90)
     mat_light = make_mat("SpearLightWood", (0.60, 0.37, 0.18, 1.0), roughness=0.86)

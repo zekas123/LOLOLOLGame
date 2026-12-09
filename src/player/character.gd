@@ -196,6 +196,8 @@ var _regen_delay := 0.0
 var _regen_accum := 0.0
 var _spawn_safe_pos := Vector3.ZERO
 var _fp_equip_offset := 0.0
+var _spear_thrust_timer := 0.0
+const SPEAR_THRUST_DURATION := 0.36
 
 func _ready() -> void:
 	# Группа, по которой чат и другие системы находят игрока.
@@ -431,12 +433,17 @@ func _physics_process(delta: float) -> void:
 		elif _active_item_id() == &"":
 			_punch_tree(interaction_ray.get_collider())
 	elif hovering_terrain and lmb_held and not _is_ui_open() and chop_cooldown <= 0.0:
-		if _active_item_id() == &"stick":
+		var t_id := _active_tool_id()
+		if t_id != &"":
+			_use_tool(t_id)
+			chop_cooldown = ItemDB.tool_cooldown_for(t_id, _active_item_meta())
+		elif _active_item_id() == &"stick":
 			var _hit_normal := interaction_ray.get_collision_normal()
 			var _hit_point := interaction_ray.get_collision_point()
 			var _voxel_type: int = interaction_ray.get_collider().get_voxel_type_at(_hit_point, _hit_normal)
 			if _voxel_type == STONE:
 				_hit_stone_with_stick(interaction_ray.get_collider())
+	_spear_thrust_timer = maxf(0.0, _spear_thrust_timer - delta)
 
 ## Готовое решение шага вверх на test_move (адаптировано под Jolt).
 ## Проверяем траекторию «вверх → вперёд → вниз» и поднимаем тело по Y.
@@ -752,6 +759,15 @@ func _play_dig() -> void:
 	else:
 		_play_attack()
 
+func _play_spear_thrust() -> void:
+	_spear_thrust_timer = SPEAR_THRUST_DURATION
+	if anim != null and anim.has_animation("combat_attack_step"):
+		is_attacking = true
+		anim.speed_scale = 1.0
+		anim.play("combat_attack_step", 0.08, 1.4)
+	else:
+		_play_attack()
+
 func _on_animation_finished(anim_name: StringName) -> void:
 	if anim_name == "Attack" or anim_name == "Digging":
 		is_attacking = false
@@ -784,7 +800,10 @@ func _use_tool(tool_id: StringName) -> void:
 			return
 		_face_point(hit_point)
 		target.take_damage(ItemDB.tool_power(tool_id))
-		_play_attack()
+		if tool_id == &"stone_spear":
+			_play_spear_thrust()
+		else:
+			_play_attack()
 		_consume_tool_durability()
 		return
 
@@ -809,6 +828,8 @@ func _use_tool(tool_id: StringName) -> void:
 		target.dig_at(hit_point, hit_normal, allowed, dig_r)
 		if tool_id == &"shovel":
 			_play_dig()
+		elif tool_id == &"stone_spear":
+			_play_spear_thrust()
 		else:
 			_play_attack()
 		_consume_tool_durability()
@@ -1080,6 +1101,8 @@ func _try_open_sword_assembly() -> bool:
 
 ## Тратит 1 единицу прочности активного инструмента (если у него задан max_durability).
 func _consume_tool_durability() -> void:
+	if creative_inv != null and creative_inv.has_method("is_active") and creative_inv.is_active():
+		return
 	if hotbar == null or not hotbar.has_method("get_item"):
 		return
 	var idx: int = hotbar.get_selected()
@@ -1100,6 +1123,8 @@ func _consume_tool_durability() -> void:
 
 ## Тратит 1 единицу прочности оружия в слоте [F] при попадании по мобу.
 func _consume_weapon_durability() -> void:
+	if creative_inv != null and creative_inv.has_method("is_active") and creative_inv.is_active():
+		return
 	if hotbar == null or not hotbar.has_method("get_weapon_item"):
 		return
 	var w: Dictionary = hotbar.get_weapon_item()
@@ -1149,6 +1174,8 @@ func _active_tool_id() -> StringName:
 
 ## Тратит один предмет из активного слота после успешной постановки.
 func _consume_selected_item() -> void:
+	if creative_inv != null and creative_inv.has_method("is_active") and creative_inv.is_active():
+		return
 	if hotbar == null:
 		return
 	var index: int = hotbar.get_selected()
@@ -1553,8 +1580,16 @@ func _update_two_handed_dig_grip() -> void:
 		return
 	var digging_now := is_attacking and anim != null and anim.current_animation == "Digging"
 	if not digging_now or _skeleton == null or _left_hand_bone < 0:
-		_hand_mount.position = Vector3(3.0, 44.0, 10.5)
-		_hand_mount.basis = _hand_default_basis
+		if _equipped_item_id == &"stone_spear":
+			var thrust_t := 0.0
+			if _spear_thrust_timer > 0.0:
+				var p := 1.0 - (_spear_thrust_timer / SPEAR_THRUST_DURATION)
+				thrust_t = sin(clampf((p - 0.15) / 0.65, 0.0, 1.0) * PI)
+			_hand_mount.position = Vector3(3.0, 44.0 + 18.0 * thrust_t, 10.5)
+			_hand_mount.basis = _hand_default_basis * Basis(Vector3.RIGHT, deg_to_rad(-48.0 - 34.0 * thrust_t))
+		else:
+			_hand_mount.position = Vector3(3.0, 44.0, 10.5)
+			_hand_mount.basis = _hand_default_basis
 		return
 
 	_hand_mount.position = Vector3(3.0, 44.0, 10.5)
@@ -1605,9 +1640,21 @@ func _update_held_viewmodel(delta: float, running: bool, horiz_speed: float) -> 
 		_fp_bob_phase = 0.0
 
 	# Взмах инструментом/предметом при атаке или копке от 1-го лица.
+	var base_pos_offset := Vector3.ZERO
+	var base_rot_offset := Vector3.ZERO
+	if _equipped_item_id == &"stone_spear":
+		base_pos_offset = Vector3(1.5, -2.5, 4.0)
+		base_rot_offset = Vector3(-42.0, 14.0, -8.0)
+
 	var swing_pos := Vector3.ZERO
 	var swing_rot := Vector3.ZERO
-	if is_attacking and anim != null:
+	if _equipped_item_id == &"stone_spear" and _spear_thrust_timer > 0.0:
+		var sp := clampf(1.0 - (_spear_thrust_timer / SPEAR_THRUST_DURATION), 0.0, 1.0)
+		var pullback := sin(clampf(sp / 0.25, 0.0, 1.0) * PI)
+		var lunge := sin(clampf((sp - 0.18) / 0.55, 0.0, 1.0) * PI)
+		swing_pos = Vector3(-5.0 * lunge + 1.5 * pullback, 2.5 * lunge - 1.5 * pullback, -28.0 * lunge + 9.0 * pullback)
+		swing_rot = Vector3(-40.0 * lunge + 12.0 * pullback, 10.0 * lunge, 0.0)
+	elif is_attacking and anim != null:
 		var length := maxf(0.01, anim.current_animation_length)
 		var t := clampf(anim.current_animation_position / length, 0.0, 1.0)
 		if anim.current_animation == "Digging":
@@ -1622,8 +1669,8 @@ func _update_held_viewmodel(delta: float, running: bool, horiz_speed: float) -> 
 			swing_pos = Vector3(-5.5 * strike, -3.5 * arc + 2.0 * sin(t * TAU), -5.0 * strike)
 			swing_rot = Vector3(52.0 * strike, 18.0 * strike, -22.0 * arc)
 
-	var target_pos := FP_BASE_POS + Vector3(bob_x, bob_y + _fp_equip_offset, 0.0) + swing_pos
-	var target_rot := FP_BASE_ROT_DEG + swing_rot
+	var target_pos := FP_BASE_POS + base_pos_offset + Vector3(bob_x, bob_y + _fp_equip_offset, 0.0) + swing_pos
+	var target_rot := FP_BASE_ROT_DEG + base_rot_offset + swing_rot
 	_fp_mount.position = _fp_mount.position.lerp(target_pos, clampf(22.0 * delta, 0.0, 1.0))
 	_fp_mount.rotation_degrees = _fp_mount.rotation_degrees.lerp(target_rot, clampf(24.0 * delta, 0.0, 1.0))
 
