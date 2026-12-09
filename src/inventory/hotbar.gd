@@ -19,6 +19,7 @@ const MARGIN := 24.0
 const HotbarSlot := preload("res://src/inventory/hotbar_slot.gd")
 const ItemDB := preload("res://src/core/item_db.gd")
 const Loc := preload("res://src/core/loc.gd")
+const WorldDB := preload("res://src/core/world_db.gd")
 
 var _selected := 0
 var _hud_root: Control
@@ -282,11 +283,6 @@ func _input(event: InputEvent) -> void:
 		KEY_3: index = 2
 		KEY_4: index = 3
 		KEY_5: index = 4
-		KEY_M:
-			# Клавиша M — переключение мира (работает даже при захваченной мыши).
-			_on_world_switch_pressed()
-			get_viewport().set_input_as_handled()
-			return
 	if index < 0:
 		return
 	# Пока открыт инвентарь, цифры принадлежат интерфейсу (поле поиска).
@@ -475,22 +471,15 @@ func _build_hud() -> void:
 		_column.add_child(slot)
 		_slots.append(slot)
 
-	# Кнопка быстрого переключения мира (start ↔ mining) — для тестирования.
+	# Кнопка планшета миров (открывается также на клавишу Ё).
 	_world_button = Button.new()
 	_world_button.name = "WorldPresetButton"
-	_world_button.size = Vector2(140, 36)
+	_world_button.size = Vector2(180, 34)
 	_world_button.position = Vector2(20.0, 20.0)
 	_world_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_world_button.pressed.connect(_on_world_switch_pressed)
 	_hud_root.add_child(_world_button)
 
-	# Определяем индекс текущей сцены по пути.
-	var cur_scene := get_tree().current_scene
-	var current_path := cur_scene.scene_file_path if cur_scene != null else ""
-	for i in _world_scenes.size():
-		if current_path == _world_scenes[i]:
-			_world_scene_index = i
-			break
 	_update_world_button_text()
 
 	var viewport := get_viewport()
@@ -498,56 +487,25 @@ func _build_hud() -> void:
 		viewport.size_changed.connect(_layout)
 	_layout.call_deferred()
 
-## Путь к scènes миров (для переключения между start.tscn и mining.tscn).
-var _world_scenes := ["res://worlds/start.tscn", "res://worlds/mining.tscn"]
-var _world_scene_index := 0
 var _world_button: Button
 
-## Переключает сцену мира (start ↔ mining) с загрузочным экраном и паузой.
+## Открывает планшет выбора и сброса миров (WorldsUI).
 func _on_world_switch_pressed() -> void:
-	var current_scene := get_tree().current_scene
-	var current_path := current_scene.scene_file_path
-	if current_path == "":
-		current_path = "res://worlds/start.tscn"
-
-	# Определяем целевую сцену (следующую по кругу)
-	var target_index := (_world_scene_index + 1) % _world_scenes.size()
-	var target_path: String = _world_scenes[target_index]
-	print("[World] переключение сцены: ", current_path, " → ", target_path)
-
-	# Показываем загрузочный экран в текущей сцене и ставим паузу
-	var loading := _find_loading_screen(current_scene)
-	if loading != null:
-		loading.show()
-	get_tree().paused = true
-	await get_tree().process_frame  # ждём отрисовку loading экрана
-
-	# Сохраняем инвентарь перед сменой сцены
-	save_inventory_to_file()
-
-	# Ждём 1 секунду, чтобы игрок успел увидеть экран загрузки
-	await get_tree().create_timer(1.0).timeout
-
-	# Меняем сцену (в новой сцене WorldRoot покажет loading снова и восстановит инв)
-	get_tree().change_scene_to_file(target_path)
-
-## Находит узел LoadingScreen на заданной сцене.
-func _find_loading_screen(scene: Node) -> Node:
-	if scene == null:
-		return null
-	if scene.name == "LoadingScreen":
-		return scene
-	for child in scene.get_children():
-		var found := _find_loading_screen(child)
-		if found != null:
-			return found
-	return null
+	var parent := get_parent()
+	if parent != null:
+		var worlds_ui := parent.get_node_or_null("WorldsUI")
+		if worlds_ui != null and worlds_ui.has_method("toggle"):
+			worlds_ui.toggle()
+			return
 
 ## Обновляет текст кнопки под текущую сцену.
 func _update_world_button_text() -> void:
 	if _world_button == null:
 		return
-	var w_name := Loc.t("hud.world_start") if _world_scene_index == 0 else Loc.t("hud.world_mining")
+	var cur_scene := get_tree().current_scene
+	var cur_path := cur_scene.scene_file_path if cur_scene != null else ""
+	var w := WorldDB.find_by_scene(cur_path)
+	var w_name := WorldDB.display_name(w) if not w.is_empty() else Loc.t("hud.world_start")
 	_world_button.text = Loc.t("hud.world_button", {"world": w_name})
 
 

@@ -146,7 +146,7 @@ func open() -> void:
 	# Станции и инвентарь одновременно не показываем.
 	var parent := get_parent()
 	if parent != null:
-		for ui_name in ["WorkbenchUI", "SawmillUI", "GrindstoneUI", "ChestUI", "FurnaceUI", "SwordAssemblyUI"]:
+		for ui_name in ["WorkbenchUI", "SawmillUI", "GrindstoneUI", "ChestUI", "FurnaceUI", "SwordAssemblyUI", "WorldsUI"]:
 			var ui := parent.get_node_or_null(ui_name)
 			if ui != null and ui.has_method("is_open") and ui.is_open() and ui.has_method("close"):
 				ui.close()

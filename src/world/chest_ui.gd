@@ -394,7 +394,7 @@ func _close_other_uis() -> void:
 	var parent := get_parent()
 	if parent == null:
 		return
-	for node_name in ["Inventory", "WorkbenchUI", "SawmillUI", "GrindstoneUI"]:
+	for node_name in ["Inventory", "WorkbenchUI", "SawmillUI", "GrindstoneUI", "WorldsUI"]:
 		var ui := parent.get_node_or_null(node_name)
 		if ui != null and ui.has_method("is_open") and ui.is_open() \
 				and ui.has_method("close"):

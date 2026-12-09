@@ -116,6 +116,7 @@ const HeldItemRenderer := preload("res://src/player/held_item_renderer.gd")
 @onready var chest_ui: CanvasLayer = $ChestUI
 @onready var furnace_ui: CanvasLayer = $FurnaceUI
 @onready var sword_assembly_ui: CanvasLayer = $SwordAssemblyUI
+@onready var worlds_ui: CanvasLayer = $WorldsUI
 
 var creative_inv: Node
 
@@ -669,10 +670,15 @@ func _input(event: InputEvent) -> void:
 			else:
 				if not _is_ui_open():
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		elif key.pressed and not key.echo and not _is_ui_open():
-			# F / 0 / ` — включить или выключить боевой режим (оружие из слота [F]).
-			if key.keycode == KEY_F or key.physical_keycode == KEY_F \
-					or key.keycode == KEY_0 or key.keycode == KEY_QUOTELEFT:
+		elif key.pressed and not key.echo and not _is_ui_open() and not _is_chat_open():
+			# Ё (`) — открыть/закрыть планшет миров.
+			if key.keycode == KEY_QUOTELEFT or key.physical_keycode == KEY_QUOTELEFT:
+				if worlds_ui != null and worlds_ui.has_method("toggle"):
+					worlds_ui.toggle()
+				get_viewport().set_input_as_handled()
+				return
+			# F / 0 — включить или выключить боевой режим (оружие из слота [F]).
+			if key.keycode == KEY_F or key.physical_keycode == KEY_F or key.keycode == KEY_0:
 				_toggle_combat_mode()
 				get_viewport().set_input_as_handled()
 				return
@@ -1693,6 +1699,8 @@ func _is_ui_open() -> bool:
 	if furnace_ui != null and furnace_ui.has_method("is_open") and furnace_ui.is_open():
 		return true
 	if sword_assembly_ui != null and sword_assembly_ui.has_method("is_open") and sword_assembly_ui.is_open():
+		return true
+	if worlds_ui != null and worlds_ui.has_method("is_open") and worlds_ui.is_open():
 		return true
 	return false
 
