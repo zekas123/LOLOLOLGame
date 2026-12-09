@@ -336,8 +336,8 @@ static func tool_cooldown_for(id: StringName, meta: Dictionary = {}) -> float:
 	var base_cd := tool_cooldown(id)
 	if meta.has("quality"):
 		var q := clampi(int(meta.get("quality", 50)), 1, 100)
-		# Q=1 -> 1.25x медленнее, Q=50 -> ~1.0x, Q=100 -> 0.70x быстрее
-		var mult := lerpf(1.25, 0.70, float(q - 1) / 99.0)
+		# Q=1 -> 1.65x медленнее, Q=50 -> ~1.05x, Q=100 -> 0.45x быстрее (~3.7x разница).
+		var mult := lerpf(1.65, 0.45, float(q - 1) / 99.0)
 		return maxf(0.12, base_cd * mult)
 	return base_cd
 
@@ -360,7 +360,8 @@ static func max_durability_for(id: StringName, meta: Dictionary = {}) -> int:
 	var base := int(def.max_durability)
 	if meta.has("quality"):
 		var q := clampi(int(meta.get("quality", 50)), 1, 100)
-		return maxi(1, int(round(float(base) * lerpf(0.65, 1.45, float(q - 1) / 99.0))))
+		# Q=1 -> 0.45x прочности, Q=100 -> 1.80x прочности (4x разница).
+		return maxi(1, int(round(float(base) * lerpf(0.45, 1.80, float(q - 1) / 99.0))))
 	return base
 
 static func init_durability_meta(id: StringName, meta: Dictionary = {}) -> Dictionary:

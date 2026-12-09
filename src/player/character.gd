@@ -746,27 +746,27 @@ func _update_animation(running: bool) -> void:
 	else:
 		anim.speed_scale = pb_speed
 
-func _play_attack() -> void:
+func _play_attack(speed_mult: float = 1.0) -> void:
 	is_attacking = true
 	anim.speed_scale = 1.0
-	anim.play("Attack", 0.1, ATTACK_SPEED)
+	anim.play("Attack", 0.1, ATTACK_SPEED * speed_mult)
 
-func _play_dig() -> void:
+func _play_dig(speed_mult: float = 1.0) -> void:
 	if anim != null and anim.has_animation("Digging"):
 		is_attacking = true
 		anim.speed_scale = 1.0
-		anim.play("Digging", 0.12, DIG_SPEED)
+		anim.play("Digging", 0.12, DIG_SPEED * speed_mult)
 	else:
-		_play_attack()
+		_play_attack(speed_mult)
 
-func _play_spear_thrust() -> void:
-	_spear_thrust_timer = SPEAR_THRUST_DURATION
+func _play_spear_thrust(speed_mult: float = 1.0) -> void:
+	_spear_thrust_timer = SPEAR_THRUST_DURATION / clampf(speed_mult, 0.7, 2.0)
 	if anim != null and anim.has_animation("combat_attack_step"):
 		is_attacking = true
 		anim.speed_scale = 1.0
-		anim.play("combat_attack_step", 0.08, 1.4)
+		anim.play("combat_attack_step", 0.08, 1.4 * speed_mult)
 	else:
-		_play_attack()
+		_play_attack(speed_mult)
 
 func _on_animation_finished(anim_name: StringName) -> void:
 	if anim_name == "Attack" or anim_name == "Digging":
@@ -794,6 +794,10 @@ func _use_tool(tool_id: StringName) -> void:
 		return
 	var hit_point: Vector3 = interaction_ray.get_collision_point()
 
+	var base_cd := ItemDB.tool_cooldown(tool_id)
+	var actual_cd := ItemDB.tool_cooldown_for(tool_id, _active_item_meta())
+	var swing_mult := clampf(base_cd / maxf(0.12, actual_cd), 0.65, 2.15)
+
 	# Деревья: только инструмент с флагом chops_trees (топор).
 	if target.is_in_group("choppable_trees"):
 		if not ItemDB.tool_chops_trees(tool_id):
@@ -801,9 +805,9 @@ func _use_tool(tool_id: StringName) -> void:
 		_face_point(hit_point)
 		target.take_damage(ItemDB.tool_power(tool_id))
 		if tool_id == &"stone_spear":
-			_play_spear_thrust()
+			_play_spear_thrust(swing_mult)
 		else:
-			_play_attack()
+			_play_attack(swing_mult)
 		_consume_tool_durability()
 		return
 
@@ -827,11 +831,11 @@ func _use_tool(tool_id: StringName) -> void:
 		var dig_r := ItemDB.tool_dig_radius(tool_id)
 		target.dig_at(hit_point, hit_normal, allowed, dig_r)
 		if tool_id == &"shovel":
-			_play_dig()
+			_play_dig(swing_mult)
 		elif tool_id == &"stone_spear":
-			_play_spear_thrust()
+			_play_spear_thrust(swing_mult)
 		else:
-			_play_attack()
+			_play_attack(swing_mult)
 		_consume_tool_durability()
 
 ## Ставит блок заданного типа к грани, в которую смотрит игрок.
