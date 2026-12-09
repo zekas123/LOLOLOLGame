@@ -454,12 +454,12 @@ func _input(event: InputEvent) -> void:
 					var hi: Dictionary = _hotbar.get_item(hb_i)
 					if int(hi.get("count", 0)) > 0:
 						rmb_item_id = StringName(hi.get("id", &""))
-			if rmb_item_id == &"sword_hilt" or rmb_item_id == &"stick":
+			if rmb_item_id == &"sword_hilt" or rmb_item_id == &"tool_handle":
 				var parent := get_parent()
 				if parent != null:
 					var asm_ui := parent.get_node_or_null("SwordAssemblyUI")
 					if asm_ui != null and asm_ui.has_method("open"):
-						asm_ui.call("open", "tool" if rmb_item_id == &"stick" else "sword")
+						asm_ui.call("open", "tool" if rmb_item_id == &"tool_handle" else "sword")
 						get_viewport().set_input_as_handled()
 						return
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _drag_index < 0:

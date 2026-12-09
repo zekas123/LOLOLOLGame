@@ -14,8 +14,8 @@ const GM_GRID_LAYOUT: Array[StringName] = [
 	&"pickaxe", &"axe", &"shovel", &"stone_spear", &"stone_sword", &"",
 	# Ряд 2 (6..11): Заготовки и головки инструментов
 	&"pickaxe_head_blank", &"pickaxe_head", &"axe_head_blank", &"axe_head", &"shovel_head_blank", &"shovel_head",
-	# Ряд 3 (12..17): Части меча
-	&"sword_hilt", &"stone_blade_blank", &"stone_blade", &"", &"", &"",
+	# Ряд 3 (12..17): Рукояти и части меча
+	&"sword_hilt", &"stone_blade_blank", &"stone_blade", &"tool_handle", &"", &"",
 	# Ряд 4 (18..23): Станции и постройки
 	&"workbench", &"sawmill", &"grindstone", &"furnace", &"chest", &"",
 	# Ряд 5 (24..29): Природные блоки и древесина

@@ -142,6 +142,15 @@ const RECIPES := [
 		"craft_time": 2.0,
 		"station": &"sawmill",
 	},
+	{
+		"id": &"tool_handle",
+		"result": &"tool_handle",
+		"amount": 1,
+		"ingredients": {&"log": 1, &"stick": 2},
+		"success_chance": 1.0,
+		"craft_time": 2.0,
+		"station": &"sawmill",
+	},
 
 	# --- Крафт на шлифовальном станке ---
 	{

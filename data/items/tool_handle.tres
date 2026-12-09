@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemDef" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/items/tool_handle.png" id="1_icon"]
+[ext_resource type="Script" path="res://data/items/item_def.gd" id="2_def"]
+[ext_resource type="PackedScene" path="res://assets/models/tools/tool_handle.glb" id="3_model"]
+
+[resource]
+script = ExtResource("2_def")
+id = &"tool_handle"
+display_name = "Деревянная рукоять инструмента"
+description = "Выточенная из бревна и палок прочная рукоять для кирки, топора или лопаты. Нажми ПКМ, чтобы насадить отшлифованный наконечник."
+icon = ExtResource("1_icon")
+max_stack = 99
+model_3d = ExtResource("3_model")

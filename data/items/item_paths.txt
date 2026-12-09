@@ -37,5 +37,6 @@ res://data/items/stone_blade_blank.tres
 res://data/items/stone_spear.tres
 res://data/items/stone_sword.tres
 res://data/items/sword_hilt.tres
+res://data/items/tool_handle.tres
 res://data/items/wood.tres
 res://data/items/workbench.tres

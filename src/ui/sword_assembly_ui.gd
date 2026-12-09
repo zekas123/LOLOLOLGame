@@ -115,7 +115,7 @@ func _wanted_part_ids() -> Dictionary:
 
 
 func _handle_item_id() -> StringName:
-	return &"stick" if _mode == "tool" else &"sword_hilt"
+	return &"tool_handle" if _mode == "tool" else &"sword_hilt"
 
 
 ## Возвращает отсортированный по убыванию качества список подходящих отшлифованных частей у игрока:
@@ -200,7 +200,7 @@ func _consume_one_hilt() -> bool:
 	return false
 
 
-## Собирает меч (sword_hilt + stone_blade) или инструмент (stick + head).
+## Собирает меч (sword_hilt + stone_blade) или инструмент (tool_handle + head).
 func assemble_blade(source: String, slot_index: int) -> Dictionary:
 	var wanted := _wanted_part_ids()
 	if count_hilts() <= 0:

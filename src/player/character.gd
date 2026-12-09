@@ -1088,14 +1088,14 @@ func _try_open_furnace() -> bool:
 	furnace_ui.open(target)
 	return true
 
-## ПКМ с деревянной рукоятью меча или палкой в руке открывает окно сборки.
+## ПКМ с деревянной рукоятью меча или инструмента в руке открывает окно сборки.
 func _try_open_sword_assembly() -> bool:
 	var aid := _active_item_id()
-	if aid != &"sword_hilt" and aid != &"stick":
+	if aid != &"sword_hilt" and aid != &"tool_handle":
 		return false
 	if sword_assembly_ui == null or not sword_assembly_ui.has_method("open"):
 		return false
-	sword_assembly_ui.open("tool" if aid == &"stick" else "sword")
+	sword_assembly_ui.open("tool" if aid == &"tool_handle" else "sword")
 	return true
 
 

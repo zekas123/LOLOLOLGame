@@ -188,9 +188,68 @@ def render_glb_icon(glb_path, out_png, rot_euler_deg=(-10, -42, 85), mat_overrid
     print("ICON", out_png)
 
 
+def build_tool_handle(out_glb):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bm = bmesh.new()
+
+    # Main wooden shaft along Z (-0.22 .. +0.55), slight flare near head socket (+Z)
+    rings = [
+        (-0.22, 0.024, 0),
+        (-0.18, 0.028, 0),
+        (-0.08, 0.025, 1),
+        (0.08, 0.025, 1),
+        (0.12, 0.024, 0),
+        (0.45, 0.026, 0),
+        (0.55, 0.032, 0),
+    ]
+    segs = 8
+    prev_verts = None
+    for z, rad, mat_idx in rings:
+        ring = []
+        for s in range(segs):
+            ang = 2.0 * math.pi * s / segs
+            v = bm.verts.new((rad * math.cos(ang), rad * math.sin(ang), z))
+            ring.append(v)
+        if prev_verts is not None:
+            for s in range(segs):
+                sn = (s + 1) % segs
+                f = bm.faces.new((prev_verts[s], prev_verts[sn], ring[sn], ring[s]))
+                f.material_index = mat_idx
+        else:
+            f = bm.faces.new(list(reversed(ring)))
+            f.material_index = mat_idx
+        prev_verts = ring
+    f_top = bm.faces.new(prev_verts)
+    f_top.material_index = 0
+
+    mesh = bpy.data.meshes.new("ToolHandleMesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    for p in mesh.polygons:
+        p.use_smooth = False
+
+    obj = bpy.data.objects.new("ToolHandle", mesh)
+    bpy.context.collection.objects.link(obj)
+
+    mat_wood = make_mat("HandleWood", (0.48, 0.30, 0.15, 1.0), roughness=0.88)
+    mat_wrap = make_mat("HandleGrip", (0.24, 0.14, 0.09, 1.0), roughness=0.92)
+    obj.data.materials.append(mat_wood)
+    obj.data.materials.append(mat_wrap)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.export_scene.gltf(filepath=out_glb, export_format="GLB", use_selection=True, export_apply=True)
+    print("EXPORTED", out_glb)
+
+
 spear_out = os.path.join(tools_dir, "stone_spear.glb")
 build_stone_spear(spear_out)
 render_glb_icon(spear_out, os.path.join(icons_dir, "stone_spear.png"), rot_euler_deg=(-12, -42, 85))
+
+handle_out = os.path.join(tools_dir, "tool_handle.glb")
+build_tool_handle(handle_out)
+render_glb_icon(handle_out, os.path.join(icons_dir, "tool_handle.png"), rot_euler_deg=(-14, -40, 40))
 
 # Render blank & sharpened head icons from existing tool GLBs
 for tname, zcut, erot in [
