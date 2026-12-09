@@ -1339,15 +1339,6 @@ func place_at(world_point: Vector3, world_normal: Vector3, block_type: int = GRA
 
 	var dirty := {}
 	_mark_dirty(dirty, v)
-	# При детализации блок игрока — целый куб k×k×k, выровненный по авторской сетке.
-	if _k > 1:
-		var b := Vector3i(floori(float(v.x) / _k), floori(float(v.y) / _k), floori(float(v.z) / _k)) * _k
-		for dz in _k:
-			for dy in _k:
-				for dx in _k:
-					var f := b + Vector3i(dx, dy, dz)
-					if f != v and _set_voxel(f, block_type):
-						_mark_dirty(dirty, f)
 	_rebuild_dirty(dirty)
 	return true
 

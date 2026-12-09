@@ -2,14 +2,14 @@ extends CharacterBody3D
 
 # --- Движение и физика ---
 const WALK_SPEED := 340.0        # Скорость обычной ходьбы персонажа (юнитов в секунду)
-const RUN_SPEED := 560.0         # Скорость бега при зажатом Shift (юнитов в секунду)
+const RUN_SPEED := 620.0         # Скорость бега при зажатом Shift (юнитов в секунду)
 const JUMP_VELOCITY := 820.0    # Начальный импульс прыжка вверх
 const GRAVITY := 2600.0          # Сила гравитации, тянущая персонажа вниз в воздухе
 const TURN_SMOOTH_WALK := 12.0   # Плавность дуги поворота при ходьбе
 const TURN_SMOOTH_RUN := 8.5     # При беге радиус разворота шире (инерция)
 const ACCELERATION := 2500.0     # Разгон
 const FRICTION := 3000.0         # Торможение по инерции
-const STEP_HEIGHT := 100.0        # Максимальная высота ступеньки (один блок)
+const STEP_HEIGHT := 120.0       # Максимальная высота авто-шага (ступенька / склон)
 const STEP_SLIDE_ITERATIONS := 4  # Итерации скольжения при проверке шага
 const STEP_CAMERA_DECAY := 20.0   # Скорость сглаживания камеры после шага
 
@@ -1699,7 +1699,7 @@ func _compute_placement(item_id: StringName) -> Dictionary:
 
 	# 1. Все воксельные колонки под пятном должны быть одной высоты (с допуском на мелкой сетке:
 	#    при детализации допустима разница в пределах одного «авторского» блока).
-	var tolerance := int(terrain.placement_flat_tolerance)
+	var tolerance := int(terrain.placement_flat_tolerance) + (1 if int(terrain.placement_flat_tolerance) > 0 else 0)
 	var max_top := voxel.y
 	var half_x := size.x * 0.5
 	var half_z := size.z * 0.5
