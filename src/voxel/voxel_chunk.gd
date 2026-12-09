@@ -24,8 +24,11 @@ func setup(p_terrain: Node3D, coord: Vector2i, p_material: Material) -> void:
 	add_child(collision_shape)
 
 func rebuild() -> void:
-	var data: Dictionary = terrain.build_chunk_arrays(chunk_coord)
+	# Ручная пересборка в главном потоке (копание, редактор). Первичная генерация идёт в потоках.
+	apply_data(terrain.build_chunk_arrays(chunk_coord))
 
+## Применяет готовые массивы меша и коллизии (вызывать только из главного потока).
+func apply_data(data: Dictionary) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = data.vertices

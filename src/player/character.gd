@@ -1697,7 +1697,10 @@ func _compute_placement(item_id: StringName) -> Dictionary:
 	var basis := Basis(Vector3.UP, yaw)
 	var valid := true
 
-	# 1. Все воксельные колонки под пятном должны быть одной высоты.
+	# 1. Все воксельные колонки под пятном должны быть одной высоты (с допуском на мелкой сетке:
+	#    при детализации допустима разница в пределах одного «авторского» блока).
+	var tolerance := int(terrain.placement_flat_tolerance)
+	var max_top := voxel.y
 	var half_x := size.x * 0.5
 	var half_z := size.z * 0.5
 	var corner_a: Vector3 = base_pos + basis * Vector3(-half_x, 0.0, -half_z)
@@ -1706,11 +1709,16 @@ func _compute_placement(item_id: StringName) -> Dictionary:
 	var v_max: Vector3i = terrain.world_to_voxel(corner_b)
 	for cz in range(mini(v_min.z, v_max.z), maxi(v_min.z, v_max.z) + 1):
 		for cx in range(mini(v_min.x, v_max.x), maxi(v_min.x, v_max.x) + 1):
-			if terrain.column_top_y(cx, cz) != voxel.y:
+			var col_top: int = terrain.column_top_y(cx, cz)
+			if absi(col_top - voxel.y) > tolerance:
 				valid = false
 				break
+			max_top = maxi(max_top, col_top)
 		if not valid:
 			break
+	# Постройка стоит на самой высокой колонке пятна, чтобы не проваливаться в землю.
+	if max_top != voxel.y:
+		base_pos = terrain.voxel_top_center_world(Vector3i(voxel.x, max_top, voxel.z))
 
 	# 2. Место не должно быть занято деревьями или другими постройками.
 	if valid:

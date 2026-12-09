@@ -101,6 +101,17 @@ const HILLS := [
 ## Острота пиков: больше = острее.
 @export var mountain_roughness: float = 1.2
 
+@export_group("Детализация")
+## Во сколько раз мельче делить каждый «авторский» блок: 1 — как раньше (блок 100 юнитов),
+## 2 — блок 50, 3 — блок ~33. Размеры мира, высоты гор, глубины руд и радиус копки
+## пересчитываются автоматически, так что мир остаётся тем же по размеру, но гладче.
+## В редакторе всегда работает как 1 (кисть и `edits` живут в авторской сетке).
+@export_range(1, 3) var detail_level: int = 2
+## Физический размер жил руд относительно прежнего (меньше = мельче залежи).
+@export_range(0.3, 1.5, 0.05) var ore_vein_size_scale: float = 0.8
+## Во сколько раз больше жил (компенсирует их меньший размер).
+@export_range(0.3, 3.0, 0.05) var ore_density_scale: float = 1.4
+
 @export_group("Разрушение")
 ## Радиус копа в вокселях. 1.2 убирает 7 блоков (центр + соседи по осям).
 @export var dig_radius_voxels: float = 1.2
@@ -250,6 +261,36 @@ func _apply_world_preset() -> void:
 
 var _voxels := PackedByteArray()
 var _base_voxels := PackedByteArray()
+
+## Текущий коэффициент детализации (1 в редакторе, `detail_level` в игре).
+var _k := 1
+## Допуск неровности площадки под постройки в вокселях (на мелкой сетке ослабляется).
+var placement_flat_tolerance := 0
+## Исходные (авторские) параметры сетки, чтобы пересчёт был идемпотентным.
+var _auth: Dictionary = {}
+## Кэш колонок: индекс верхнего вокселя (-1 если пусто) и длина сплошного столба от дна.
+## С его помощью сканируем только «живые» ячейки у поверхности, а не весь объём.
+var _col_top := PackedInt32Array()
+var _col_run := PackedInt32Array()
+## Накопитель дроба добычи: при мелких вокселях 1 предмет = k³ вокселей.
+var _loot_carry: Dictionary = {}
+
+# Многопоточная генерация.
+var _mutex := Mutex.new()
+var _gp: Dictionary = {}
+var _gen_rows: Array = []
+var _n_hills: FastNoiseLite
+var _n_mask: FastNoiseLite
+var _n_ridge: FastNoiseLite
+var _chunk_coords: Array[Vector2i] = []
+var _chunk_results: Array = []
+var _active_task_id: int = -1
+
+
+func _exit_tree() -> void:
+	if _active_task_id >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_active_task_id)
+		_active_task_id = -1
 ## Флаг: террейн полностью сгенерирован (чтобы корень сцены знал, когда скрыть загрузку).
 var _build_completed := false
 var _stride_y := 0
@@ -263,11 +304,51 @@ func _ready() -> void:
 	# показать экран загрузки перед подъезжанием зависания на генерацию.
 	call_deferred("_build_all")
 
+## Пересчитывает «авторские» параметры под `detail_level` (только в игре).
+func _apply_detail() -> void:
+	if Engine.is_editor_hint():
+		_k = 1
+		placement_flat_tolerance = 0
+		return
+	if _auth.is_empty():
+		_auth = {
+			"voxel_size": voxel_size,
+			"world_size_x": world_size_x,
+			"world_size_z": world_size_z,
+			"world_height": world_height,
+			"base_height_cells": base_height_cells,
+			"noise_amplitude_cells": noise_amplitude_cells,
+			"flat_height_cells": flat_height_cells,
+			"bedrock_layers": bedrock_layers,
+			"border_inset_cells": border_inset_cells,
+			"mountain_height_cells": mountain_height_cells,
+			"dig_radius_voxels": dig_radius_voxels,
+		}
+	_k = clampi(detail_level, 1, 3)
+	var k := float(_k)
+	voxel_size = float(_auth["voxel_size"]) / k
+	world_size_x = int(_auth["world_size_x"]) * _k
+	world_size_z = int(_auth["world_size_z"]) * _k
+	world_height = int(_auth["world_height"]) * _k
+	base_height_cells = int(_auth["base_height_cells"]) * _k
+	noise_amplitude_cells = float(_auth["noise_amplitude_cells"]) * k
+	flat_height_cells = int(_auth["flat_height_cells"]) * _k
+	bedrock_layers = int(_auth["bedrock_layers"]) * _k
+	border_inset_cells = int(_auth["border_inset_cells"]) * _k
+	mountain_height_cells = float(_auth["mountain_height_cells"]) * k
+	dig_radius_voxels = float(_auth["dig_radius_voxels"]) * k
+	placement_flat_tolerance = _k - 1
+
+
 ## Строит (или перестраивает) весь террейн. Работает и в игре, и в редакторе.
+## В игре генерация и сборка мешей идут в потоках и отдают кадры, чтобы
+## экран загрузки не зависал. В редакторе всё выполняется синхронно.
 func _build_all() -> void:
 	# Отложенный вызов мог прийти уже после закрытия/перезагрузки сцены.
 	if not is_inside_tree():
 		return
+	_build_completed = false
+	_apply_detail()
 
 	# Один материал для всего террейна — плоские вершинные цвета без текстур.
 	_material = StandardMaterial3D.new()
@@ -278,19 +359,26 @@ func _build_all() -> void:
 
 	_clear_chunks()
 	_clear_borders()
+	_loot_carry.clear()
 	var t0 := Time.get_ticks_msec()
-	_generate_world()
+	await _generate_world()
+	if not is_inside_tree():
+		return
 	_apply_edits()
-	_create_chunks()
+	var t1 := Time.get_ticks_msec()
+	await _create_chunks()
+	if not is_inside_tree():
+		return
 	_create_borders()
 	# Деревья и прочие объекты с tree_snap.gd переезжают на новую высоту рельефа.
 	get_tree().call_group("terrain_snap", "_snap")
 	if not Engine.is_editor_hint():
-		print("[VoxelTerrain] чанков: %d, вокселей: %d, генерация: %d мс" % [
-			_chunks.size(), _voxels.size(), Time.get_ticks_msec() - t0
+		print("[VoxelTerrain] detail x%d, чанков: %d, вокселей: %d, мир: %d мс, меши: %d мс" % [
+			_k, _chunks.size(), _voxels.size(), t1 - t0, Time.get_ticks_msec() - t1
 		])
 	build_done.emit()
 	_build_completed = true
+
 
 ## Возвращает true, если террейн уже полностью сгенерирован (чанки построены).
 func is_build_completed() -> bool:
@@ -369,91 +457,200 @@ func _add_border(border_name: String, size: Vector3, pos: Vector3) -> void:
 # Генерация
 # ---------------------------------------------------------------------------
 
+## Запускает набор задач в пуле потоков. В игре отдаёт кадры, пока потоки работают.
+func _run_group(task: Callable, count: int) -> void:
+	if count <= 0:
+		return
+	var tid := WorkerThreadPool.add_group_task(task, count, -1, true, "voxel_terrain")
+	_active_task_id = tid
+	if not Engine.is_editor_hint() and is_inside_tree():
+		while not WorkerThreadPool.is_group_task_completed(tid):
+			if not is_inside_tree():
+				break
+			await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(tid)
+	if _active_task_id == tid:
+		_active_task_id = -1
+
+
 func _generate_world() -> void:
 	var dx := world_size_x + 2
 	var dy := world_height + 2
 	var dz := world_size_z + 2
 	_stride_y = dx
 	_stride_z = dx * dy
-	_voxels = PackedByteArray()
-	_voxels.resize(_stride_z * dz)
 
 	# Мягкие волны равнины.
-	var hills_noise := FastNoiseLite.new()
-	hills_noise.seed = noise_seed
-	hills_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	hills_noise.frequency = noise_frequency
-	hills_noise.fractal_octaves = 3
+	_n_hills = FastNoiseLite.new()
+	_n_hills.seed = noise_seed
+	_n_hills.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_n_hills.frequency = noise_frequency
+	_n_hills.fractal_octaves = 3
 
 	# Маска: в каких регионах мира вообще поднимаются горы.
-	var mask_noise := FastNoiseLite.new()
-	mask_noise.seed = noise_seed + 101
-	mask_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	mask_noise.frequency = mountain_mask_frequency
-	mask_noise.fractal_octaves = 2
+	_n_mask = FastNoiseLite.new()
+	_n_mask.seed = noise_seed + 101
+	_n_mask.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_n_mask.frequency = mountain_mask_frequency
+	_n_mask.fractal_octaves = 2
 
 	# Хребтовый шум: форма склонов и пиков.
-	var ridge_noise := FastNoiseLite.new()
-	ridge_noise.seed = noise_seed + 202
-	ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	ridge_noise.frequency = mountain_frequency
-	ridge_noise.fractal_octaves = 4
+	_n_ridge = FastNoiseLite.new()
+	_n_ridge.seed = noise_seed + 202
+	_n_ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_n_ridge.frequency = mountain_frequency
+	_n_ridge.fractal_octaves = 4
 
-	var half_x := world_size_x * 0.5
-	var half_z := world_size_z * 0.5
-	# Выше этой высоты верхний слой становится камнем (скалистые вершины).
-	var rocky_height := base_height_cells + 12
 	# Бедрок не должен занимать весь мир, даже при маленькой высоте.
 	var layers := mini(bedrock_layers, world_height - 2)
 	var min_top := maxi(1, layers + 1)
+	var dirt_depth := 3 * _k
+	var grass_depth := _k
 
+	# Нижняя граница поверхности: всё ниже неё — сплошной камень, его заливаем шаблоном
+	# целыми строками (быстро), а поштучно пишем только верхние слои колонок.
+	var lowest: int
+	if flat_world:
+		lowest = clampi(flat_height_cells, min_top, world_height - 1)
+	else:
+		lowest = clampi(floori(float(base_height_cells) - noise_amplitude_cells) - 2, min_top, world_height - 1)
+	var bulk := clampi(lowest - dirt_depth - 1, layers, world_height)
+
+	var row_air := PackedByteArray()
+	row_air.resize(dx)
+	var row_bed := row_air.duplicate()
+	row_bed.fill(BEDROCK)
+	row_bed[0] = AIR
+	row_bed[dx - 1] = AIR
+	var row_stone := row_air.duplicate()
+	row_stone.fill(STONE)
+	row_stone[0] = AIR
+	row_stone[dx - 1] = AIR
+
+	var tpl := PackedByteArray()
+	tpl.append_array(row_air) # y = -1 (отступ)
+	for _y in layers:
+		tpl.append_array(row_bed)
+	for _y in range(layers, bulk):
+		tpl.append_array(row_stone)
+	for _y in range(bulk, world_height + 1):
+		tpl.append_array(row_air)
+
+	_gp = {
+		"dx": dx,
+		"tpl": tpl,
+		"bulk": bulk,
+		"min_top": min_top,
+		"dirt_depth": dirt_depth,
+		"grass_depth": grass_depth,
+		"half_x": world_size_x * 0.5,
+		"half_z": world_size_z * 0.5,
+		"rocky_height": base_height_cells + 12 * _k,
+	}
+	_gen_rows = []
+	_gen_rows.resize(world_size_z)
+	await _run_group(_gen_row_task, world_size_z)
+	if not is_inside_tree():
+		return
+
+	# Сборка: z-срезы лежат в массиве подряд, по краям — воздушные срезы-отступы.
+	var air_slice := PackedByteArray()
+	air_slice.resize(dx * dy)
+	_voxels = PackedByteArray()
+	_voxels.append_array(air_slice)
+	var cw := world_size_x + 2
+	_col_top = PackedInt32Array()
+	_col_top.resize(cw * dz)
+	_col_top.fill(-1)
+	_col_run = PackedInt32Array()
+	_col_run.resize(cw * dz)
+	_col_run.fill(0)
 	for z in world_size_z:
-		var wz := (z - half_z + 0.5) * voxel_size
+		var row: Dictionary = _gen_rows[z]
+		_voxels.append_array(row["slice"])
+		var tops: PackedInt32Array = row["tops"]
+		var ci := 1 + (z + 1) * cw
 		for x in world_size_x:
-			var wx := (x - half_x + 0.5) * voxel_size
-			var h := float(base_height_cells)
-			if flat_world:
-				h = float(flat_height_cells)
-			else:
-				h += hills_noise.get_noise_2d(wx, wz) * noise_amplitude_cells
-
-				# Отдельные крупные холмы.
-				for hill in HILLS:
-					var d: float = Vector2(wx, wz).distance_to(hill.center)
-					if d < hill.radius:
-						var t: float = 1.0 - d / hill.radius
-						t = t * t * (3.0 - 2.0 * t) # smoothstep — плавные склоны
-						h += hill.height_cells * t
-
-				# Горы: маска решает где, хребтовый шум — насколько высоко.
-				var mask: float = mask_noise.get_noise_2d(wx, wz)
-				var m := smoothstep(mountain_mask_threshold, mountain_mask_threshold + 0.3, mask)
-				if m > 0.0:
-					var ridge: float = 1.0 - absf(ridge_noise.get_noise_2d(wx, wz))
-					ridge = pow(ridge, mountain_roughness)
-					h += m * mountain_height_cells * ridge
-
-			var top := clampi(int(round(h)), min_top, world_height - 1)
-			var rocky := not flat_world and top > rocky_height
-			for y in top:
-				var type := STONE
-				if y == top - 1:
-					type = STONE if rocky else GRASS
-				elif y >= top - 3 and not rocky:
-					type = DIRT
-				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = type
-
-			# Несокрушимый бедрок на дне. Верхний слой колонки не трогаем:
-			# min_top гарантирует, что под ним всегда есть хотя бы один слой.
-			for y in layers:
-				_voxels[(x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)] = BEDROCK
+			_col_top[ci + x] = tops[x] - 1
+			_col_run[ci + x] = tops[x]
+	_voxels.append_array(air_slice)
+	_gen_rows = []
 
 	# Руды: жилы внутри камня, глубина отсчитывается от поверхности колонки.
 	_generate_ores()
 
-	# Копия «чистого» процедурного мира: нужна для Undo/Redo кисти,
-	# чтобы вернуть воксель к исходному состоянию, не пересобирая всё.
-	_base_voxels = _voxels.duplicate()
+	# Копия «чистого» процедурного мира: нужна для Undo/Redo кисти в редакторе.
+	if Engine.is_editor_hint():
+		_base_voxels = _voxels.duplicate()
+
+
+## Задача потока: генерирует один z-срез (ряд колонок) в собственном массиве.
+func _gen_row_task(z: int) -> void:
+	var p := _gp
+	var dx: int = p["dx"]
+	var bulk: int = p["bulk"]
+	var min_top: int = p["min_top"]
+	var dirt_depth: int = p["dirt_depth"]
+	var grass_depth: int = p["grass_depth"]
+	var half_x: float = p["half_x"]
+	var half_z: float = p["half_z"]
+	var rocky_height: int = p["rocky_height"]
+
+	var slice: PackedByteArray = (p["tpl"] as PackedByteArray).duplicate()
+	var tops := PackedInt32Array()
+	tops.resize(world_size_x)
+	var wz := (z - half_z + 0.5) * voxel_size
+
+	for x in world_size_x:
+		var wx := (x - half_x + 0.5) * voxel_size
+		var h := float(base_height_cells)
+		if flat_world:
+			h = float(flat_height_cells)
+		else:
+			h += _n_hills.get_noise_2d(wx, wz) * noise_amplitude_cells
+
+			# Отдельные крупные холмы (высота задана в авторских блоках).
+			for hill in HILLS:
+				var d: float = Vector2(wx, wz).distance_to(hill.center)
+				if d < hill.radius:
+					var t: float = 1.0 - d / hill.radius
+					t = t * t * (3.0 - 2.0 * t) # smoothstep — плавные склоны
+					h += hill.height_cells * float(_k) * t
+
+			# Горы: маска решает где, хребтовый шум — насколько высоко.
+			var mask: float = _n_mask.get_noise_2d(wx, wz)
+			var m := smoothstep(mountain_mask_threshold, mountain_mask_threshold + 0.3, mask)
+			if m > 0.0:
+				var ridge: float = 1.0 - absf(_n_ridge.get_noise_2d(wx, wz))
+				ridge = pow(ridge, mountain_roughness)
+				h += m * mountain_height_cells * ridge
+
+		var top := clampi(int(round(h)), min_top, world_height - 1)
+		tops[x] = top
+		var col := x + 1
+		if top < bulk:
+			# Редкий случай: поверхность ниже шаблонного камня — срезаем лишнее.
+			for y in range(top, bulk):
+				slice[col + dx * (y + 1)] = AIR
+			continue
+		var rocky := not flat_world and top > rocky_height
+		if rocky:
+			for y in range(bulk, top):
+				slice[col + dx * (y + 1)] = STONE
+		else:
+			var dirt_start := maxi(bulk, top - dirt_depth)
+			var grass_start := maxi(bulk, top - grass_depth)
+			for y in range(bulk, dirt_start):
+				slice[col + dx * (y + 1)] = STONE
+			for y in range(dirt_start, grass_start):
+				slice[col + dx * (y + 1)] = DIRT
+			for y in range(grass_start, top):
+				slice[col + dx * (y + 1)] = GRASS
+
+	_mutex.lock()
+	_gen_rows[z] = {"slice": slice, "tops": tops}
+	_mutex.unlock()
+
 
 ## Размещает жилы руд в камне. Глубина считается от поверхности колонки:
 ## уголь ближе к траве, алмаз — глубоко. В плоских мирах диапазон
@@ -477,9 +674,9 @@ func _generate_ores() -> void:
 			var x := rng.randi_range(0, world_size_x - 1)
 			var z := rng.randi_range(0, world_size_z - 1)
 			var top := _column_top(x, z)
-			if top < 4:
+			if top < 4 * _k:
 				continue # в этой колонке ещё нет камня
-			var depth := rng.randi_range(depth_min, depth_max)
+			var depth := rng.randi_range(depth_min, maxi(depth_min, depth_max))
 			var cy := top - depth
 			if cy < 0:
 				continue
@@ -503,44 +700,63 @@ func _place_ore(v: Vector3i, type: int) -> void:
 	if _voxels[idx] == STONE:
 		_voxels[idx] = type
 
-## Верхний твёрдый воксель колонки или -1.
+## Верхний твёрдый воксель колонки или -1 (из кэша колонок).
 func _column_top(x: int, z: int) -> int:
-	for y in range(world_height - 1, -1, -1):
-		var idx := (x + 1) + _stride_y * (y + 1) + _stride_z * (z + 1)
-		if _voxels[idx] != AIR:
-			return y
-	return -1
+	return _col_top[(x + 1) + (z + 1) * (world_size_x + 2)]
+
+## Описание одной жилы. Глубины и радиус заданы в авторских блоках и масштабируются
+## под `detail_level`; физический размер жил дополнительно меняет `ore_vein_size_scale`.
+func _od(type: int, count: int, dmin: int, dmax_lit: int, radius: float, dmax_flat: int = -1) -> Dictionary:
+	var dmax := dmax_lit * _k
+	if dmax_flat >= 0:
+		dmax = maxi(dmax_lit * _k, dmax_flat)
+	return {
+		"type": type,
+		"count": int(round(float(count) * ore_density_scale)),
+		"depth_min": dmin * _k,
+		"depth_max": dmax,
+		"radius": radius * float(_k) * ore_vein_size_scale,
+	}
 
 ## Параметры жил: тип, сколько попыток, глубина от поверхности, радиус.
 ## В плоском мире глубина масштабируется под его реальную высоту: иначе
 ## в глубокой шахте руды кучковались бы только у поверхности.
 func _ore_defs() -> Array:
 	if flat_world:
-		var span := maxi(6, mini(flat_height_cells, world_height) - bedrock_layers - 2)
+		var span := maxi(6 * _k, mini(flat_height_cells, world_height) - bedrock_layers - 2 * _k)
 		return [
-			{"type": COAL, "count": ore_veins_coal, "depth_min": 3, "depth_max": maxi(4, int(span * 0.20)), "radius": 1.7},
-			{"type": COPPER, "count": ore_veins_copper, "depth_min": 4, "depth_max": maxi(5, int(span * 0.28)), "radius": 1.65},
-			{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": maxi(6, int(span * 0.32)), "radius": 1.6},
-			{"type": SILVER, "count": ore_veins_silver, "depth_min": 9, "depth_max": maxi(10, int(span * 0.48)), "radius": 1.4},
-			{"type": GOLD, "count": ore_veins_gold, "depth_min": 13, "depth_max": maxi(14, int(span * 0.62)), "radius": 1.5},
-			{"type": RUBY, "count": ore_veins_ruby, "depth_min": 17, "depth_max": maxi(18, int(span * 0.76)), "radius": 1.3},
-			{"type": EMERALD, "count": ore_veins_emerald, "depth_min": 21, "depth_max": maxi(22, int(span * 0.88)), "radius": 1.3},
-			{"type": DIAMOND, "count": ore_veins_diamond, "depth_min": 28, "depth_max": maxi(29, int(span * 0.98)), "radius": 1.2},
+			_od(COAL, ore_veins_coal, 3, 4, 1.7, int(span * 0.20)),
+			_od(COPPER, ore_veins_copper, 4, 5, 1.65, int(span * 0.28)),
+			_od(IRON, ore_veins_iron, 5, 6, 1.6, int(span * 0.32)),
+			_od(SILVER, ore_veins_silver, 9, 10, 1.4, int(span * 0.48)),
+			_od(GOLD, ore_veins_gold, 13, 14, 1.5, int(span * 0.62)),
+			_od(RUBY, ore_veins_ruby, 17, 18, 1.3, int(span * 0.76)),
+			_od(EMERALD, ore_veins_emerald, 21, 22, 1.3, int(span * 0.88)),
+			_od(DIAMOND, ore_veins_diamond, 28, 29, 1.2, int(span * 0.98)),
 		]
 	return [
-		{"type": COAL, "count": ore_veins_coal, "depth_min": 4, "depth_max": 9, "radius": 1.7},
-		{"type": COPPER, "count": ore_veins_copper, "depth_min": 4, "depth_max": 11, "radius": 1.65},
-		{"type": IRON, "count": ore_veins_iron, "depth_min": 5, "depth_max": 12, "radius": 1.6},
-		{"type": SILVER, "count": ore_veins_silver, "depth_min": 7, "depth_max": 15, "radius": 1.4},
-		{"type": GOLD, "count": ore_veins_gold, "depth_min": 8, "depth_max": 18, "radius": 1.5},
-		{"type": RUBY, "count": ore_veins_ruby, "depth_min": 10, "depth_max": 22, "radius": 1.3},
-		{"type": EMERALD, "count": ore_veins_emerald, "depth_min": 11, "depth_max": 24, "radius": 1.3},
-		{"type": DIAMOND, "count": ore_veins_diamond, "depth_min": 14, "depth_max": 30, "radius": 1.2},
+		_od(COAL, ore_veins_coal, 4, 9, 1.7),
+		_od(COPPER, ore_veins_copper, 4, 11, 1.65),
+		_od(IRON, ore_veins_iron, 5, 12, 1.6),
+		_od(SILVER, ore_veins_silver, 7, 15, 1.4),
+		_od(GOLD, ore_veins_gold, 8, 18, 1.5),
+		_od(RUBY, ore_veins_ruby, 10, 22, 1.3),
+		_od(EMERALD, ore_veins_emerald, 11, 24, 1.3),
+		_od(DIAMOND, ore_veins_diamond, 14, 30, 1.2),
 	]
+
+func _mesh_chunk_task(i: int) -> void:
+	var data := build_chunk_arrays(_chunk_coords[i])
+	_mutex.lock()
+	_chunk_results[i] = data
+	_mutex.unlock()
+
 
 func _create_chunks() -> void:
 	var count_x := int(ceil(float(world_size_x) / chunk_size))
 	var count_z := int(ceil(float(world_size_z) / chunk_size))
+	var list: Array = []
+	_chunk_coords = []
 	for cz in count_z:
 		for cx in count_x:
 			var chunk = _chunk_script.new()
@@ -552,16 +768,76 @@ func _create_chunks() -> void:
 			chunk.setup(self, Vector2i(cx, cz), _material)
 			add_child(chunk)
 			_chunks[Vector2i(cx, cz)] = chunk
+			list.append(chunk)
+			_chunk_coords.append(Vector2i(cx, cz))
+
+	if Engine.is_editor_hint():
+		for chunk in list:
 			chunk.rebuild()
+		return
+
+	# Игра: меши считаем в потоках, на главном потоке только применяем пачками по кадрам.
+	_chunk_results = []
+	_chunk_results.resize(list.size())
+	await _run_group(_mesh_chunk_task, list.size())
+	if not is_inside_tree():
+		return
+	for i in list.size():
+		list[i].apply_data(_chunk_results[i])
+		_chunk_results[i] = null
+		if i % 16 == 15:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+	_chunk_results = []
 
 ## Применяет сохранённые правки поверх процедурной генерации.
+## Правки заданы в авторской сетке; при детализации каждый авторский воксель
+## разворачивается в куб k×k×k мелких вокселей.
 func _apply_edits() -> void:
+	var cols := {}
 	for key in edits:
 		var v: Vector3i = key
-		if not _in_bounds(v):
+		var t := int(edits[key])
+		if _k == 1:
+			if not _in_bounds(v):
+				continue
+			_voxels[(v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)] = t
+			cols[Vector2i(v.x, v.z)] = true
 			continue
-		var idx := (v.x + 1) + _stride_y * (v.y + 1) + _stride_z * (v.z + 1)
-		_voxels[idx] = int(edits[key])
+		var b := v * _k
+		for dz in _k:
+			for dy in _k:
+				for dx in _k:
+					var f := b + Vector3i(dx, dy, dz)
+					if not _in_bounds(f):
+						continue
+					_voxels[(f.x + 1) + _stride_y * (f.y + 1) + _stride_z * (f.z + 1)] = t
+		cols[Vector2i(v.x, v.z)] = true
+	for c in cols:
+		var cv: Vector2i = c
+		for dz in _k:
+			for dx in _k:
+				_refresh_column(cv.x * _k + dx, cv.y * _k + dz)
+
+## Пересчитывает кэш колонки (верх и сплошной столб от дна) после изменения вокселей.
+func _refresh_column(x: int, z: int) -> void:
+	if x < 0 or x >= world_size_x or z < 0 or z >= world_size_z:
+		return
+	var base := (x + 1) + _stride_z * (z + 1)
+	var top := -1
+	var y := world_height - 1
+	while y >= 0:
+		if _voxels[base + _stride_y * (y + 1)] != AIR:
+			top = y
+			break
+		y -= 1
+	var run := 0
+	while run < world_height and _voxels[base + _stride_y * (run + 1)] != AIR:
+		run += 1
+	var ci := (x + 1) + (z + 1) * (world_size_x + 2)
+	_col_top[ci] = top
+	_col_run[ci] = run
 
 ## Стирает все правки и пересобирает процедурный террейн (кнопка в инспекторе).
 func clear_edits() -> void:
@@ -755,14 +1031,23 @@ func build_chunk_arrays(coord: Vector2i) -> Dictionary:
 
 	# 1. Вершины ячеек (нужен запас в 1 ячейку для квадов на границе чанка,
 	#    а по краям мира ячейка -1 замыкает стенку, чтобы не было дырки).
+	#    Сканируем только вертикальный диапазон, где ячейка может быть «смешанной»:
+	#    ниже сплошного столба и выше верха колонок ячейки заведомо пустые/полные.
 	var cells := {}
 	var min_cx := base_x - 1
 	var max_cx := mini(end_x - 1, world_size_x - 1)
 	var min_cz := base_z - 1
 	var max_cz := mini(end_z - 1, world_size_z - 1)
+	var cw := world_size_x + 2
+	var col_top := _col_top
+	var col_run := _col_run
 	for cz in range(min_cz, max_cz + 1):
 		for cx in range(min_cx, max_cx + 1):
-			for cy in range(-1, world_height):
+			var ci := (cx + 1) + (cz + 1) * cw
+			var hi := maxi(maxi(col_top[ci], col_top[ci + 1]), maxi(col_top[ci + cw], col_top[ci + cw + 1]))
+			var lo := maxi(-1, mini(mini(col_run[ci], col_run[ci + 1]), mini(col_run[ci + cw], col_run[ci + cw + 1])) - 1)
+			hi = mini(hi, world_height - 1)
+			for cy in range(lo, hi + 1):
 				var vert = _surface_vertex(cx, cy, cz, base_x, base_z)
 				if vert != null:
 					cells[Vector3i(cx, cy, cz)] = vert
@@ -772,11 +1057,13 @@ func build_chunk_arrays(coord: Vector2i) -> Dictionary:
 	var vox := _voxels
 	var sy := _stride_y
 	var sz := _stride_z
-	var h := world_height
 
 	for z in range(base_z, end_z):
 		for x in range(base_x, end_x):
-			for y in h:
+			var ci := (x + 1) + (z + 1) * cw
+			var y0 := maxi(0, mini(col_run[ci], mini(col_run[ci + 1], col_run[ci + cw])) - 1)
+			var y1 := mini(world_height - 1, maxi(col_top[ci], maxi(col_top[ci + 1], col_top[ci + cw])))
+			for y in range(y0, y1 + 1):
 				var i := (x + 1) + sy * (y + 1) + sz * (z + 1)
 				var s0 := vox[i] != AIR
 
@@ -1014,8 +1301,24 @@ func dig_at(world_point: Vector3, world_normal: Vector3, allowed_types: Array = 
 					_mark_dirty(dirty, v)
 
 	_rebuild_dirty(dirty)
-	_give_loot(loot)
-	return loot
+	var items := _normalize_loot(loot)
+	_give_loot(items)
+	return items
+
+## Переводит добычу из вокселей в предметы: 1 предмет = k³ мелких вокселей.
+## Дробные остатки копятся между ударами, чтобы ничего не терялось.
+func _normalize_loot(loot: Dictionary) -> Dictionary:
+	if _k <= 1:
+		return loot
+	var k3 := float(_k * _k * _k)
+	var out := {}
+	for type in loot:
+		var carry: float = float(_loot_carry.get(type, 0.0)) + float(loot[type]) / k3
+		var whole := floori(carry + 0.0001)
+		_loot_carry[type] = carry - float(whole)
+		if whole > 0:
+			out[type] = whole
+	return out
 
 ## Тип вокселя, в который попал бы удар (без изменения мира).
 func get_voxel_type_at(world_point: Vector3, world_normal: Vector3) -> int:
@@ -1036,6 +1339,15 @@ func place_at(world_point: Vector3, world_normal: Vector3, block_type: int = GRA
 
 	var dirty := {}
 	_mark_dirty(dirty, v)
+	# При детализации блок игрока — целый куб k×k×k, выровненный по авторской сетке.
+	if _k > 1:
+		var b := Vector3i(floori(float(v.x) / _k), floori(float(v.y) / _k), floori(float(v.z) / _k)) * _k
+		for dz in _k:
+			for dy in _k:
+				for dx in _k:
+					var f := b + Vector3i(dx, dy, dz)
+					if f != v and _set_voxel(f, block_type):
+						_mark_dirty(dirty, f)
 	_rebuild_dirty(dirty)
 	return true
 
@@ -1188,6 +1500,7 @@ func _set_voxel(v: Vector3i, type: int) -> bool:
 	return true
 
 func _mark_dirty(dirty: Dictionary, v: Vector3i) -> void:
+	_refresh_column(v.x, v.z)
 	# Пересобираем свой чанк; соседний — только если блок лежал на его границе.
 	var cx := int(v.x / chunk_size)
 	var cz := int(v.z / chunk_size)
