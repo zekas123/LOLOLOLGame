@@ -2,7 +2,7 @@ extends CharacterBody3D
 
 # --- Движение и физика ---
 const WALK_SPEED := 340.0        # Скорость обычной ходьбы персонажа (юнитов в секунду)
-const RUN_SPEED := 680.0         # Скорость бега при зажатом Shift (юнитов в секунду)
+const RUN_SPEED := 560.0         # Скорость бега при зажатом Shift (юнитов в секунду)
 const JUMP_VELOCITY := 820.0    # Начальный импульс прыжка вверх
 const GRAVITY := 2600.0          # Сила гравитации, тянущая персонажа вниз в воздухе
 const TURN_SMOOTH_WALK := 12.0   # Плавность дуги поворота при ходьбе
@@ -51,11 +51,11 @@ const COMBAT_ANIMS_PATH := "res://assets/character/combat_anims.glb"
 const COMBAT_HOLD_TIME := 0.28      # Удержание ЛКМ дольше — силовая атака
 const COMBAT_ATTACK_SPEED := 1.35   # Множитель скорости анимаций ударов
 const COMBAT_DRAW_SPEED := 1.5      # Доставание меча (анимация 1.53 с)
-const COMBAT_CROUCH_SPEED := 170.0  # Скорость в приседе (Ctrl)
 const COMBAT_SWORD_BACK_SCALE := 0.7
+const AIR_ANIM_DELAY := 0.14        # Задержка до анимации падения, чтобы не дёргалось на стыках блоков
 const COMBAT_LOOPED := ["combat_idle", "combat_run"]
 const COMBAT_ATTACKS := [
-	"combat_slash", "combat_slash_w", "combat_slash_d", "combat_slash_ctrl",
+	"combat_slash", "combat_slash_w", "combat_slash_d",
 	"combat_jump_atk", "combat_hold_atk", "combat_draw",
 ]
 # Рывок при атаке: [дистанция в юнитах, длительность в секундах]. Корневое движение Mixamo
@@ -66,7 +66,7 @@ const COMBAT_LUNGES := {
 	"combat_hold_atk": [320.0, 0.55],
 	"combat_jump_atk": [400.0, 0.7],
 }
-const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.0}
+const ANIM_PLAYBACK := {"Idle": 1.0, "Walking": 1.0, "Running": 1.22}
 
 # --- Удар по дереву пустой рукой ---
 const HAND_STICK_CHANCE := 0.1    # Шанс выбить палку за один удар рукой
@@ -183,6 +183,8 @@ var _lunge_total := 0.0
 var _lunge_time_left := 0.0
 var _combat_state := ""
 var _draw_token := 0
+var _air_time := 0.0
+var _is_moving_anim := false
 var _fp_equip_offset := 0.0
 
 func _ready() -> void:
@@ -260,7 +262,6 @@ func _physics_process(delta: float) -> void:
 
 	# Заморозка движения, прыжка и поворотов, пока идёт анимация удара
 	# или пока открыт чат. В боевом режиме во время атаки тело делает рывок.
-	var crouching := combat_mode and Input.is_key_pressed(KEY_CTRL) and not chat_open
 	if combat_mode and _lmb_down and not is_attacking and not _is_ui_open():
 		_lmb_hold_t += delta
 		if _lmb_hold_t >= COMBAT_HOLD_TIME:
@@ -280,8 +281,6 @@ func _physics_process(delta: float) -> void:
 			velocity.y = JUMP_VELOCITY
 
 		var target_speed := (RUN_SPEED if running else WALK_SPEED) * speed_multiplier
-		if crouching:
-			target_speed = COMBAT_CROUCH_SPEED * speed_multiplier
 		if is_aiming:
 			target_speed = AIM_SPEED * speed_multiplier
 		var direction := camera_pivot.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
@@ -337,6 +336,18 @@ func _physics_process(delta: float) -> void:
 	velocity = Vector3(horizontal.x, vertical_speed, horizontal.z)
 
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor():
+		_air_time = 0.0
+	else:
+		_air_time += delta
+	# Гистерезис скорости движения, чтобы анимация не дёргалась у стены или при торможении.
+	if _is_moving_anim:
+		if horiz_speed < 20.0 or (input_dir.length_squared() < 0.01 and horiz_speed < 45.0):
+			_is_moving_anim = false
+	else:
+		if horiz_speed > 55.0 and input_dir.length_squared() > 0.01:
+			_is_moving_anim = true
+
 	_update_camera(delta, running, horiz_speed)
 	_update_animation(running)
 	_sync_held_item()
@@ -681,24 +692,32 @@ func _input(event: InputEvent) -> void:
 
 func _update_animation(running: bool) -> void:
 	if combat_mode:
-		_update_combat_animation()
+		_update_combat_animation(running)
 		return
 	_combat_state = ""
 	if is_attacking:
+		anim.speed_scale = 1.0
 		return
 	var target := "Idle"
-	if Vector2(velocity.x, velocity.z).length() > 30.0:
+	if _is_moving_anim:
 		target = "Running" if running else "Walking"
+	var pb_speed: float = ANIM_PLAYBACK[target]
+	if is_aiming and _is_moving_anim:
+		pb_speed = 0.72
 	if anim.current_animation != target:
-		anim.play(target, 0.15, ANIM_PLAYBACK[target])
+		anim.play(target, 0.15, pb_speed)
+	else:
+		anim.speed_scale = pb_speed
 
 func _play_attack() -> void:
 	is_attacking = true
+	anim.speed_scale = 1.0
 	anim.play("Attack", 0.1, ATTACK_SPEED)
 
 func _play_dig() -> void:
 	if anim != null and anim.has_animation("Digging"):
 		is_attacking = true
+		anim.speed_scale = 1.0
 		anim.play("Digging", 0.12, DIG_SPEED)
 	else:
 		_play_attack()
@@ -1139,7 +1158,7 @@ func _setup_back_mount() -> void:
 	var blade_dir := Vector3(-0.5, 0.0, -0.85).normalized()        # вверх и к правому плечу
 	var edge_dir := flat_normal.cross(blade_dir).normalized()
 	var sk_basis := Basis(flat_normal, blade_dir, edge_dir)
-	var sk_offset := Vector3(40.0, -70.0, 90.0)                    # относительно кости Spine2
+	var sk_offset := Vector3(40.0, -145.0, 90.0)                    # вынесен на спину, чтобы не врезался в тело
 	var bone_world_scale := maxf(0.001, _back_attachment.global_transform.basis.get_scale().x)
 
 	_back_mount = Node3D.new()
@@ -1194,6 +1213,7 @@ func _enter_combat() -> void:
 	_hide_placement_preview()
 	hotbar.set_combat_mode(true)
 	is_attacking = true
+	anim.speed_scale = 1.0
 	if anim.has_animation("combat_draw"):
 		anim.play("combat_draw", 0.1, COMBAT_DRAW_SPEED)
 		_draw_token += 1
@@ -1226,6 +1246,7 @@ func _exit_combat() -> void:
 	_refresh_back_sword()
 	_sync_held_item()
 	if anim != null:
+		anim.speed_scale = 1.0
 		anim.play("Idle", 0.15)
 
 
@@ -1233,8 +1254,6 @@ func _exit_combat() -> void:
 func _combat_pick_light_attack() -> String:
 	if not is_on_floor() or Input.is_action_pressed("jump"):
 		return "combat_jump_atk"
-	if Input.is_key_pressed(KEY_CTRL):
-		return "combat_slash_ctrl"
 	if Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right"):
 		return "combat_slash_d"
 	if Input.is_action_pressed("move_forward"):
@@ -1273,25 +1292,33 @@ func _start_combat_attack(attack_name: String, side: float) -> void:
 
 	is_attacking = true
 	_combat_state = "attack"
+	anim.speed_scale = 1.0
 	anim.play(attack_name, 0.08, COMBAT_ATTACK_SPEED)
 
 
-func _update_combat_animation() -> void:
+func _update_combat_animation(running: bool) -> void:
 	if is_attacking:
+		anim.speed_scale = 1.0
 		return
-	var moving := Vector2(velocity.x, velocity.z).length() > 30.0
 	var state := "combat_idle"
-	if not is_on_floor():
+	if _air_time >= AIR_ANIM_DELAY or (not is_on_floor() and velocity.y > 180.0):
 		state = "combat_jump"
-	elif Input.is_key_pressed(KEY_CTRL) and not _is_chat_open():
-		state = "combat_crouch"
-	elif moving:
+	elif _is_moving_anim:
 		state = "combat_run"
+	var pb_speed := 1.0
+	if state == "combat_run":
+		if is_aiming:
+			pb_speed = 0.68
+		elif running:
+			pb_speed = 1.25
+		else:
+			pb_speed = 0.88
 	if state == _combat_state and (anim.is_playing() or not (state in COMBAT_LOOPED)):
+		anim.speed_scale = pb_speed
 		return
 	_combat_state = state
 	if anim.has_animation(state):
-		anim.play(state, 0.15, 1.0)
+		anim.play(state, 0.15, pb_speed)
 
 
 func _setup_held_item_mounts() -> void:
